@@ -1,0 +1,112 @@
+# TradeSim Pro — production stack
+#   web     : Next.js (UI + REST API)
+#   engine  : trading engine service (socket.io + ingest + matching + workers)
+#   postgres: PostgreSQL + TimescaleDB (DECIMAL(19,4) money, ohlcv hypertable)
+#   redis   : quote cache, rate limits, pub/sub bus
+#   caddy   : reverse proxy (wss for the engine, https for the web app)
+#
+# Usage:
+#   cp .env.example .env  (edit secrets)
+#   docker compose up -d --build
+#   docker compose exec web npx prisma migrate deploy --schema prisma/schema.prisma
+#   docker compose exec postgres psql -U tradesim tradesim -f /schema/hypertable.sql
+#   docker compose exec web node prisma/seed.js   # demo accounts (no market data)
+
+services:
+  postgres:
+    image: timescale/timescaledb:latest-pg16
+    environment:
+      POSTGRES_USER: tradesim
+      POSTGRES_PASSWORD: tradesim
+      POSTGRES_DB: tradesim
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/hypertable.sql:/schema/hypertable.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tradesim"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  engine:
+    build:
+      context: .
+      dockerfile: docker/engine.Dockerfile
+    environment:
+      DATABASE_URL: postgresql://tradesim:tradesim@postgres:5432/tradesim?schema=public
+      REDIS_URL: redis://redis:6379
+      ENGINE_PORT: 3003
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?set INTERNAL_API_TOKEN in .env}
+      MARKET_DATA_PROVIDER: ${MARKET_DATA_PROVIDER:-yahoo}
+      FINNHUB_API_KEY: ${FINNHUB_API_KEY:-}
+      FINNHUB_REST_POLL_MS: ${FINNHUB_REST_POLL_MS:-60000}
+      ANGEL_API_KEY: ${ANGEL_API_KEY:-}
+      ANGEL_CLIENT_CODE: ${ANGEL_CLIENT_CODE:-}
+      ANGEL_PIN: ${ANGEL_PIN:-}
+      ANGEL_TOTP_SECRET: ${ANGEL_TOTP_SECRET:-}
+      POLL_INTERVAL_OPEN_MS: ${POLL_INTERVAL_OPEN_MS:-5000}
+      POLL_INTERVAL_CLOSED_MS: ${POLL_INTERVAL_CLOSED_MS:-60000}
+      ENGINE_FILL_FRACTION: ${ENGINE_FILL_FRACTION:-0.5}
+      ENABLE_US_MARKET: ${ENABLE_US_MARKET:-true}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    environment:
+      DATABASE_URL: postgresql://tradesim:tradesim@postgres:5432/tradesim?schema=public
+      REDIS_URL: redis://redis:6379
+      ENGINE_PORT: 3003
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?set INTERNAL_API_TOKEN in .env}
+      APP_URL: ${APP_URL:-http://localhost:8080}
+      MARKET_DATA_PROVIDER: ${MARKET_DATA_PROVIDER:-yahoo}
+      FINNHUB_API_KEY: ${FINNHUB_API_KEY:-}
+      EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:-console}
+      SMTP_URL: ${SMTP_URL:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      engine:
+        condition: service_started
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - web
+      - engine
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:

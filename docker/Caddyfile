@@ -1,0 +1,25 @@
+# TradeSim Pro — production reverse proxy
+# web on / , engine websocket on /ws (XTransformPort passthrough is a sandbox
+# concept; in production we proxy the socket.io path directly).
+
+:80 {
+	# socket.io engine (websocket upgrade + polling fallback)
+	@engine path /engine-ws/*
+	handle @engine {
+		uri strip_prefix /engine-ws
+		reverse_proxy engine:3003 {
+			header_up Host {host}
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# Next.js app
+	handle {
+		reverse_proxy web:3000 {
+			header_up Host {host}
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+}

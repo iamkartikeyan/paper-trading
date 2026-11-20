@@ -1,0 +1,14 @@
+{
+  "name": "@tradesim/matching-engine",
+  "version": "1.0.0",
+  "description": "TradeSim Pro — pure, framework-independent order matching engine. No DB, no network, no clock. Prices injected as inputs.",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "decimal.js": "^10.6.0"
+  }
+}

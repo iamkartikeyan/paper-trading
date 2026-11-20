@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": ["bun-types"],
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "allowJs": true,
+    "resolveJsonModule": true,
+    "baseUrl": "../..",
+    "paths": {
+      "@engine/*": ["packages/matching-engine/src/*"],
+      "@shared/*": ["src/lib/shared/*"],
+      "@server/*": ["src/lib/server/*"]
+    }
+  },
+  "include": ["./**/*.ts", "../../packages/matching-engine/src/**/*.ts", "../../src/lib/shared/**/*.ts", "../../src/lib/server/**/*.ts"]
+}

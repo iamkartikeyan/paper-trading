@@ -1,0 +1,316 @@
+# TradeSim Pro — self-hosted docker Postgres schema.
+# KEPT IN SYNC WITH prisma/schema.prisma (the canonical Supabase schema).
+# Supabase deployments use prisma/schema.prisma — see docs/SUPABASE-SETUP.md.
+
+// TradeSim Pro — Prisma schema (PostgreSQL / Supabase)
+// Money is Prisma `Decimal` mapped to native DECIMAL(19,4) — exact, no float drift.
+//
+// Local dev:      DATABASE_URL points at any Postgres (PGlite test server, docker, etc.)
+// Supabase:       DATABASE_URL  = pooled connection (pgbouncer, port 6543, ?pgbouncer=true)
+//                 DIRECT_URL    = direct connection (port 5432) — used by prisma migrate/db push
+// Both env vars must always be set (the client validates them at boot).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum OrderSide {
+  BUY
+  SELL
+}
+
+enum OrderType {
+  MARKET
+  LIMIT
+  SL
+  SL_M
+}
+
+enum OrderStatus {
+  PENDING
+  QUEUED
+  OPEN
+  PARTIALLY_FILLED
+  FILLED
+  CANCELLED
+  REJECTED
+  EXPIRED
+}
+
+enum LedgerType {
+  CASH_DEBIT
+  CASH_CREDIT
+  HOLDING_BUY
+  HOLDING_SELL
+  CHARGE
+}
+
+enum AlertCondition {
+  ABOVE
+  BELOW
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+model User {
+  id                String    @id @default(cuid())
+  email             String    @unique
+  passwordHash      String?
+  name              String
+  avatarUrl         String?
+  isVerified        Boolean   @default(false)
+  role              UserRole  @default(USER)
+  googleId          String?   @unique
+  verificationToken String?
+  resetToken        String?
+  resetTokenExpires DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  portfolios  Portfolio[]
+  orders      Order[]
+  watchlists  Watchlist[]
+  alerts      PriceAlert[]
+  sessions    RefreshToken[]
+
+  @@index([email])
+  @@index([createdAt])
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Portfolio {
+  id          String            @id @default(cuid())
+  userId      String
+  name        String
+  cashBalance Decimal           @default(0) @db.Decimal(19, 4)
+  realizedPnl Decimal           @default(0) @db.Decimal(19, 4)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  holdings  Holding[]
+  orders    Order[]
+  trades    Trade[]
+  ledger    LedgerEntry[]
+  snapshots PortfolioSnapshot[]
+
+  @@index([userId])
+  @@index([userId, name])
+}
+
+model Holding {
+  id          String            @id @default(cuid())
+  portfolioId String
+  symbol      String
+  quantity    Int               @default(0)
+  avgBuyPrice Decimal           @default(0) @db.Decimal(19, 4)
+  updatedAt   DateTime          @updatedAt
+
+  portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@unique([portfolioId, symbol])
+  @@index([portfolioId])
+  @@index([symbol])
+}
+
+model Order {
+  id             String       @id @default(cuid())
+  userId         String
+  portfolioId    String
+  symbol         String
+  side           OrderSide
+  type           OrderType
+  quantity       Int
+  filledQuantity Int          @default(0)
+  price          Decimal?     @db.Decimal(19, 4) // limit price (LIMIT / SL)
+  triggerPrice   Decimal?     @db.Decimal(19, 4) // stop trigger (SL / SL-M)
+  status         OrderStatus  @default(PENDING)
+  isActivated    Boolean      @default(false) // SL/SL-M: trigger has been crossed
+  idempotencyKey String       @unique
+  rejectReason   String?
+  avgFillPrice   Decimal?     @db.Decimal(19, 4)
+  totalCharges   Decimal      @default(0) @db.Decimal(19, 4)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  trades    Trade[]
+
+  @@index([userId, status])
+  @@index([portfolioId, status])
+  @@index([symbol, status])
+  @@index([status, type])
+  @@index([createdAt])
+}
+
+model Trade {
+  id               String            @id @default(cuid())
+  orderId          String
+  portfolioId      String
+  symbol           String
+  side             OrderSide
+  quantity         Int
+  price            Decimal           @db.Decimal(19, 4)
+  charges          Decimal           @default(0) @db.Decimal(19, 4)
+  chargesBreakdown String            @default("{}") // JSON: {brokerage, stt, txn, sebi, gst, stamp}
+  realizedPnl      Decimal           @default(0) @db.Decimal(19, 4)
+  executedAt       DateTime          @default(now())
+
+  order     Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([portfolioId, executedAt])
+  @@index([symbol, executedAt])
+}
+
+model LedgerEntry {
+  id            String     @id @default(cuid())
+  portfolioId   String
+  type          LedgerType
+  amount        Decimal    @db.Decimal(19, 4)
+  referenceType String     // "TRADE" | "CHARGE" | "SIGNUP" | "RESET"
+  referenceId   String?
+  description   String     @default("")
+  createdAt     DateTime   @default(now())
+
+  portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@index([portfolioId, createdAt])
+  @@index([referenceType, referenceId])
+}
+
+model Watchlist {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String
+  createdAt DateTime @default(now())
+
+  user  User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items WatchlistItem[]
+
+  @@index([userId])
+}
+
+model WatchlistItem {
+  id          String @id @default(cuid())
+  watchlistId String
+  symbol      String
+  position    Int    @default(0)
+
+  watchlist Watchlist @relation(fields: [watchlistId], references: [id], onDelete: Cascade)
+
+  @@unique([watchlistId, symbol])
+  @@index([watchlistId, position])
+}
+
+// OHLCV time-series (plain indexed table on Supabase; becomes a TimescaleDB
+// hypertable only in the self-hosted docker stack — see docker/postgres/hypertable.sql).
+model OhlcvData {
+  id        String   @id @default(cuid())
+  symbol    String
+  timeframe String // 1m 5m 15m 30m 1H 1D 1W 1M
+  timestamp DateTime
+  open      Decimal  @db.Decimal(19, 4)
+  high      Decimal  @db.Decimal(19, 4)
+  low       Decimal  @db.Decimal(19, 4)
+  close     Decimal  @db.Decimal(19, 4)
+  volume    Decimal  @default(0) @db.Decimal(19, 4)
+
+  @@unique([symbol, timeframe, timestamp])
+  @@index([symbol, timeframe, timestamp])
+  @@index([timeframe, timestamp])
+}
+
+model PortfolioSnapshot {
+  id          String            @id @default(cuid())
+  portfolioId String
+  timestamp   DateTime
+  totalValue  Decimal           @db.Decimal(19, 4)
+  cash        Decimal           @db.Decimal(19, 4)
+  invested    Decimal           @db.Decimal(19, 4)
+
+  portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@unique([portfolioId, timestamp])
+  @@index([portfolioId, timestamp])
+  @@index([timestamp])
+}
+
+model PriceAlert {
+  id           String         @id @default(cuid())
+  userId       String
+  symbol       String
+  condition    AlertCondition
+  price        Decimal        @db.Decimal(19, 4)
+  isTriggered  Boolean        @default(false)
+  triggeredAt  DateTime?
+  ltpAtTrigger Decimal?       @db.Decimal(19, 4)
+  createdAt    DateTime       @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isTriggered])
+  @@index([symbol, isTriggered])
+}
+
+model NewsCache {
+  id          String   @id @default(cuid())
+  headline    String
+  source      String
+  url         String   @unique
+  symbol      String?
+  publishedAt DateTime
+  fetchedAt   DateTime @default(now())
+
+  @@index([publishedAt])
+  @@index([symbol, publishedAt])
+}
+
+// Instrument metadata cache (names/exchanges/sectors — never prices).
+model Instrument {
+  symbol    String   @id
+  name      String
+  exchange  String
+  type      String   @default("EQUITY")
+  sector    String?
+  industry  String?
+  currency  String   @default("INR")
+  updatedAt DateTime @updatedAt
+
+  @@index([exchange])
+  @@index([type])
+}
+
+// Last-known REAL market prices — the engine's server-side persistence layer
+// (survives redeploys on ephemeral hosts; the resolver hydrates from here at
+// boot, newest-wins against the disk file). One row per tracked symbol.
+model MarketPrice {
+  symbol    String   @id
+  quote     Json
+  updatedAt DateTime @updatedAt
+
+  @@index([updatedAt])
+}

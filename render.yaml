@@ -1,0 +1,85 @@
+# TradeSim Pro — Render Blueprint (two services, single-port engine mode)
+#
+# Deploy: push the repo to GitHub → Render dashboard → New → Blueprint →
+# select the repo → Render reads this file and creates both services.
+#
+# The engine runs with ENGINE_COMBINED_PORT=1 so /internal/*, /healthz and
+# socket.io all ride ONE public port — no second port to expose.
+# After the first deploy: copy the engine's public URL into the web service's
+# NEXT_PUBLIC_WS_URL + ENGINE_INTERNAL_URL env vars and redeploy the web
+# service (NEXT_PUBLIC_* is baked at build time).
+
+services:
+  # ── Trading engine: Finnhub WS + Angel One WS + Yahoo polling + resolver ──
+  - type: web
+    name: tradesim-engine
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: curl -fsSL https://bun.sh/install | bash && $HOME/.bun/bin/bun install
+    startCommand: $HOME/.bun/bin/bun mini-services/trading-engine/index.ts
+    healthCheckPath: /healthz
+    envVars:
+      - key: ENGINE_PORT
+        value: "10000"            # Render's public port
+      - key: ENGINE_COMBINED_PORT
+        value: "1"                # /internal + /healthz on the public port
+      - key: ENGINE_INTERNAL_HOST
+        value: 0.0.0.0
+      # Supabase Postgres — engine uses the DIRECT connection (no pgbouncer,
+      # supports interactive $transactions); set both in the dashboard
+      - key: DATABASE_URL
+        sync: false               # postgresql://postgres.<ref>:<pw>@db.<ref>.supabase.co:5432/postgres
+      - key: DIRECT_URL
+        sync: false               # same as DATABASE_URL on the engine
+      - key: MARKET_DATA_PROVIDER
+        value: yahoo              # resolver priority: angel → finnhub → yahoo → sim → disk
+      - key: POLL_INTERVAL_OPEN_MS
+        value: "5000"             # angel carries intraday ticks; yahoo is the backup poll
+      - key: POLL_INTERVAL_CLOSED_MS
+        value: "60000"
+      # tier-1 providers — fill from the Render dashboard, never commit secrets
+      - key: FINNHUB_API_KEY
+        sync: false               # Finnhub (US real-time; free tier)
+      - key: ANGEL_API_KEY
+        sync: false               # Angel One SmartAPI (NSE real-time WebSocketV2)
+      - key: ANGEL_CLIENT_CODE
+        sync: false               # SmartAPI login — all four ANGEL_* needed
+      - key: ANGEL_PIN
+        sync: false
+      - key: ANGEL_TOTP_SECRET
+        sync: false               # base32 TOTP secret from SmartAPI dashboard
+      - key: JWT_SECRET
+        sync: false
+      - key: INTERNAL_API_TOKEN
+        sync: false
+
+  # ── Web app: Next.js UI + REST API ─────────────────────────────────────────
+  - type: web
+    name: tradesim-web
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: bun install && npx prisma generate && npm run build
+    startCommand: npm start
+    envVars:
+      # Supabase Postgres — web app uses the POOLED connection (pgbouncer, 6543);
+      # build step needs DIRECT_URL only for prisma db push if enabled
+      - key: DATABASE_URL
+        sync: false               # ...pooler.supabase.com:6543/postgres?pgbouncer=true&connection_limit=10
+      - key: DIRECT_URL
+        sync: false               # ...db.<ref>.supabase.co:5432/postgres
+      - key: MARKET_DATA_PROVIDER
+        value: yahoo
+      - key: NEXT_PUBLIC_WS_URL
+        sync: false               # https://tradesim-engine-xxxx.onrender.com
+      - key: NEXT_PUBLIC_WS_PATH
+        value: /engine-ws         # engine combined-port mode socket path
+      - key: ENGINE_INTERNAL_URL
+        sync: false               # same engine URL (combined-port mode)
+      - key: JWT_SECRET
+        sync: false
+      - key: INTERNAL_API_TOKEN
+        sync: false
+      - key: EMAIL_TRANSPORT
+        value: console

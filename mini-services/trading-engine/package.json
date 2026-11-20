@@ -1,0 +1,15 @@
+{
+  "name": "@tradesim/trading-engine",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TradeSim Pro trading engine service — live ingest, matching worker, snapshots, alerts, socket.io broadcast",
+  "type": "module",
+  "scripts": {
+    "dev": "bun --hot index.ts",
+    "start": "bun index.ts"
+  },
+  "dependencies": {
+    "smartapi-javascript": "^1.0.27",
+    "socket.io": "^4.8.4"
+  }
+}
