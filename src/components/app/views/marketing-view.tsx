@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import { navigate } from '@/lib/hash-router'
+import { runDemoLogin } from '@/lib/auto-login'
 import { IMAGES } from '@/lib/images'
 import { formatINR } from '@/lib/format'
 import {
@@ -504,8 +505,8 @@ export function MarketingView({ page }: { page: string }) {
             </motion.div>
             <motion.div {...fadeUp} className="space-y-5">
               {[
-                { icon: Smartphone, title: 'Mobile web app', body: 'Add to home screen for an app-like experience with offline-tolerant navigation and push-ready alerts.', action: 'Use web app', to: '/signup' },
-                { icon: BookOpenCheck, title: 'Chrome / Edge / Safari', body: 'The full terminal — multi-pane charts, option chain, funds — runs in any modern browser.', action: 'Open terminal', to: '/signup' },
+                { icon: Smartphone, title: 'Mobile web app', body: 'Add to home screen for an app-like experience with offline-tolerant navigation and push-ready alerts.', action: 'Use web app', to: '/dashboard' },
+                { icon: BookOpenCheck, title: 'Chrome / Edge / Safari', body: 'The full terminal — multi-pane charts, option chain, funds — runs in any modern browser.', action: 'Open terminal', to: '/dashboard' },
                 { icon: Users, title: 'Campus edition', body: 'Colleges get a branded sub-domain, batch onboarding and instructor analytics.', action: 'Request access', to: '/contact' },
               ].map(c => (
                 <div key={c.title} className="glass glass-hover flex items-start gap-4 rounded-2xl p-5">
@@ -572,7 +573,7 @@ export function MarketingView({ page }: { page: string }) {
     <div>
       <PageHero eyebrow="TradeSim Pro" title="Page coming soon" sub="This section is being polished. Meanwhile, the trading terminal is fully live." />
       <section className="mx-auto max-w-4xl px-4 py-16 text-center md:px-6">
-        <Button className="gradient-primary font-bold text-white" onClick={() => navigate('/signup')}>Start trading free <ArrowRight className="ml-1 h-4 w-4" /></Button>
+        <Button className="gradient-primary font-bold text-white" onClick={() => { void runDemoLogin() }}>Start trading free <ArrowRight className="ml-1 h-4 w-4" /></Button>
       </section>
     </div>
   )

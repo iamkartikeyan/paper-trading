@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react'
 import { motion, useInView } from 'framer-motion'
 import { useQuery } from '@tanstack/react-query'
 import { navigate } from '@/lib/hash-router'
+import { runDemoLogin } from '@/lib/auto-login'
 import { useLiveStore } from '@/stores/live-store'
 import { IMAGES } from '@/lib/images'
 import { formatINR } from '@/lib/format'
@@ -231,10 +232,10 @@ export function LandingView() {
               </motion.p>
               <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.24 }} className="mt-8 flex flex-wrap items-center gap-3">
                 <button
-                  onClick={() => navigate('/signup')}
+                  onClick={() => { void runDemoLogin() }}
                   className="gradient-primary group flex h-12 items-center gap-2 rounded-xl px-6 text-base font-bold text-white shadow-xl shadow-emerald-900/30 transition-transform hover:scale-[1.02] active:scale-[0.98]"
                 >
-                  Create free account
+                  Start Trading
                   <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
                 </button>
                 <button
@@ -469,7 +470,7 @@ export function LandingView() {
           <div className="grid items-center gap-12 lg:grid-cols-2">
             <motion.div {...fadeUp} className="order-2 lg:order-1">
               <h2 className="font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight sm:text-4xl">
-                From signup to first trade in <span className="text-primary">60 seconds</span>
+                From open to first trade in <span className="text-primary">60 seconds</span>
               </h2>
               <div className="mt-8 space-y-6">
                 {[
@@ -558,7 +559,7 @@ export function LandingView() {
                   ))}
                 </ul>
                 <button
-                  onClick={() => navigate('/signup')}
+                  onClick={() => { void runDemoLogin() }}
                   className={
                     plan.highlight
                       ? 'gradient-primary mt-6 h-11 w-full rounded-xl text-sm font-bold text-white transition-transform hover:scale-[1.02] active:scale-[0.98]'
@@ -590,7 +591,7 @@ export function LandingView() {
                 Join 40,000+ Indians learning to trade the right way — on real data, with fake money, before real money is on the line.
               </p>
               <div className="mt-7 flex flex-wrap gap-3">
-                <button onClick={() => navigate('/signup')} className="gradient-primary h-12 rounded-xl px-6 text-base font-bold text-white shadow-xl shadow-emerald-900/30 transition-transform hover:scale-[1.02] active:scale-[0.98]">
+                <button onClick={() => { void runDemoLogin() }} className="gradient-primary h-12 rounded-xl px-6 text-base font-bold text-white shadow-xl shadow-emerald-900/30 transition-transform hover:scale-[1.02] active:scale-[0.98]">
                   Start trading free
                 </button>
                 <button onClick={() => navigate('/download')} className="flex h-12 items-center gap-2 rounded-xl border border-border bg-card px-6 text-base font-semibold transition-colors hover:border-primary/40">

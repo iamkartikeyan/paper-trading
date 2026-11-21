@@ -1,6 +1,7 @@
 'use client'
 
 import { navigate } from '@/lib/hash-router'
+import { runDemoLogin } from '@/lib/auto-login'
 import { ThemeToggle } from './theme-toggle'
 import { BrandMark, BrandText } from './brand-logo'
 import { IMAGES } from '@/lib/images'
@@ -44,16 +45,10 @@ export function PublicShell({ children }: { children: React.ReactNode }) {
               <ThemeToggle />
             </div>
             <button
-              onClick={() => navigate('/login')}
-              className="hidden h-9 rounded-xl px-4 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:block"
-            >
-              Log in
-            </button>
-            <button
-              onClick={() => navigate('/signup')}
+              onClick={() => { void runDemoLogin() }}
               className="gradient-primary h-9 rounded-xl px-4 text-sm font-semibold text-white shadow-lg shadow-emerald-900/25 transition-transform hover:scale-[1.03] active:scale-[0.97]"
             >
-              Start free
+              Enter App
             </button>
             <button className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground lg:hidden" onClick={() => setOpen(v => !v)} aria-label="Menu">
               {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}

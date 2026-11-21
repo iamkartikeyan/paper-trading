@@ -35,7 +35,10 @@ revive_db() {
 
 revive_engine() {
   echo "$(date '+%F %T') [DOWN] engine :3103 → starting"
-  (cd mini-services/trading-engine && nohup bun index.ts > /tmp/engine.log 2>&1 &)
+  (
+    [ -f scripts/stack-env.sh ] && set -a && source scripts/stack-env.sh && set +a
+    cd mini-services/trading-engine && nohup bun index.ts > /tmp/engine.log 2>&1 &
+  )
   for i in $(seq 1 20); do
     curl -s --max-time 3 http://127.0.0.1:3103/healthz 2>/dev/null | rg -q '"ok":true' \
       && { echo "$(date '+%F %T') [UP] engine healthy"; return 0; }

@@ -6,17 +6,17 @@
  * runs inside it via hash routing with animated view transitions.
  *
  * Public:   / (landing), /about, /features, /pricing, /contact, /careers, … /legal/*
- * Auth:     /login, /signup, /verify-email, /reset-password
+ * Auth:     none — silent demo auto-login on boot (login/signup UI removed)
  * App:      /dashboard, /markets, /stock/:symbol, /watchlists, /orders, …
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Activity } from 'lucide-react'
 import { useHashRoute } from '@/lib/hash-router'
 import { useAuthStore } from '@/stores/auth-store'
+import { runDemoLogin } from '@/lib/auto-login'
 import { AppShell } from '@/components/app/shell'
 import { PublicShell } from '@/components/app/public-shell'
-import { LoginView } from '@/components/app/views/login-view'
 import { LandingView } from '@/components/app/views/landing-view'
 import { MarketingView } from '@/components/app/views/marketing-view'
 import { DashboardView } from '@/components/app/views/dashboard-view'
@@ -50,7 +50,6 @@ import { TradeToastBridge } from '@/components/app/trade-toast-bridge'
 import { ensureSocket } from '@/lib/socket'
 import { ensureRestFallback } from '@/lib/rest-fallback'
 
-const AUTH_ROUTES = ['/login', '/verify-email', '/reset-password', '/oauth-callback', '/signup']
 const PUBLIC_ROUTES = ['/', '/about', '/features', '/pricing', '/calculators', '/contact', '/careers', '/partners', '/security', '/faq', '/download', '/investor-awareness', '/referral', '/terms', '/privacy', '/legal']
 
 export default function Home() {
@@ -87,20 +86,36 @@ export default function Home() {
     }
   }, [route.path, route.query, setTokens])
 
-  const isAuthRoute = AUTH_ROUTES.some(r => route.path === r || route.path.startsWith(`${r}/`))
   const isPublicRoute = PUBLIC_ROUTES.includes(route.path) || route.path.startsWith('/legal/') || route.path.startsWith('/download')
   const authed = !!(user && accessToken)
 
-  // routing guards: guests get public pages; authed users skip landing
+  // ---------- silent demo auto-login (no login/signup UI anywhere) ----------
+  const [autoState, setAutoState] = useState<'idle' | 'loading' | 'failed'>('idle')
+  const autoStartedRef = useRef(false)
+  useEffect(() => {
+    if (autoStartedRef.current) return
+    autoStartedRef.current = true
+    if (!accessToken) {
+      setAutoState('loading')
+      void runDemoLogin().then(ok => setAutoState(ok ? 'idle' : 'failed'))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const retryAutoLogin = () => {
+    setAutoState('loading')
+    void runDemoLogin().then(ok => setAutoState(ok ? 'idle' : 'failed'))
+  }
+
+  // routing guards: authed users skip the landing; guests without an active
+  // auto-login (e.g. after logout) are pushed to the landing, whose single
+  // "Enter App" CTA re-runs the silent demo login
   useEffect(() => {
     if (authed) {
-      if (isAuthRoute || route.path === '/' || isPublicRoute) {
-        if (route.path === '/' || isAuthRoute) window.location.hash = '#/dashboard'
-      }
-    } else if (!isAuthRoute && !isPublicRoute && route.path !== '/oauth-callback') {
-      window.location.hash = '#/login'
+      if (route.path === '/') window.location.hash = '#/dashboard'
+    } else if (autoState === 'idle' && route.path !== '/' && !isPublicRoute) {
+      window.location.hash = '#/'
     }
-  }, [authed, isAuthRoute, isPublicRoute, route.path])
+  }, [authed, autoState, isPublicRoute, route.path])
 
   // REST fallback watchdog — real prices keep flowing even when the websocket
   // can't connect (mobile networks, proxies). Runs for the whole app lifetime.
@@ -116,10 +131,10 @@ export default function Home() {
   }, [authed, accessToken])
 
   const viewKey = useMemo(() => {
-    if (isAuthRoute || isPublicRoute) return route.path
+    if (isPublicRoute) return route.path
     if (route.segments[0] === 'stock') return `stock-${route.segments[1] ?? ''}`
     return route.path
-  }, [route.path, route.segments, isAuthRoute, isPublicRoute])
+  }, [route.path, route.segments, isPublicRoute])
 
   const fade = {
     initial: { opacity: 0, y: 10 },
@@ -145,15 +160,40 @@ export default function Home() {
     )
   }
 
-  // ---------- auth pages ----------
-  if (!authed && isAuthRoute) {
+  // ---------- silent demo auto-login in flight / failed ----------
+  if (!authed && autoState === 'loading') {
     return (
-      <div className="app-bg min-h-screen">
-        <AnimatePresence mode="wait">
-          <motion.div key={route.path} {...fade}>
-            <LoginView mode={route.path === '/reset-password' ? 'reset' : route.path === '/verify-email' ? 'verify' : route.path === '/signup' ? 'signup' : 'login'} />
-          </motion.div>
-        </AnimatePresence>
+      <div className="app-bg flex min-h-screen flex-col text-foreground">
+        <div className="flex flex-1 items-center justify-center">
+          <div className="flex flex-col items-center gap-4">
+            <div className="gradient-primary flex h-14 w-14 animate-pulse items-center justify-center rounded-2xl shadow-xl shadow-emerald-900/50">
+              <Activity className="h-7 w-7 text-foreground" strokeWidth={2.5} />
+            </div>
+            <p className="font-[family-name:var(--font-display)] text-lg font-semibold">TradeSim Pro</p>
+            <p className="text-xs tracking-wide text-muted-foreground">Connecting to market data…</p>
+          </div>
+        </div>
+      </div>
+    )
+  }
+  if (!authed && autoState === 'failed') {
+    return (
+      <div className="app-bg flex min-h-screen flex-col text-foreground">
+        <div className="flex flex-1 items-center justify-center px-4">
+          <div className="glass flex flex-col items-center gap-4 rounded-2xl border border-border px-8 py-10 text-center">
+            <div className="gradient-primary flex h-12 w-12 items-center justify-center rounded-2xl shadow-lg shadow-emerald-900/50">
+              <Activity className="h-6 w-6 text-foreground" strokeWidth={2.5} />
+            </div>
+            <p className="font-[family-name:var(--font-display)] text-lg font-semibold">Connecting to market data…</p>
+            <p className="max-w-xs text-sm text-muted-foreground">We couldn&apos;t start your demo session. Check your connection and try again.</p>
+            <button
+              onClick={retryAutoLogin}
+              className="gradient-primary h-10 rounded-xl px-6 text-sm font-bold text-white shadow-lg shadow-emerald-900/30 transition-transform hover:scale-[1.02] active:scale-[0.98]"
+            >
+              Retry
+            </button>
+          </div>
+        </div>
       </div>
     )
   }

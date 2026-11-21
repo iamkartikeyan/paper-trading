@@ -4,8 +4,9 @@
  * Hash router — the sandbox exposes a single Next.js route ("/"), so the full
  * multi-view experience runs as a hash-routed SPA inside it.
  * Routes: #/dashboard #/watchlists #/stock/:symbol #/orders #/tradebook
- *         #/portfolio #/leaderboard #/alerts #/admin #/docs #/login
- *         #/verify-email #/reset-password #/oauth-callback
+ *         #/portfolio #/leaderboard #/alerts #/admin #/oauth-callback
+ *         (+ public marketing routes: #/ #/about #/features #/pricing …)
+ * No #/login or #/signup — silent demo auto-login is the only way in.
  */
 import { useEffect, useState, useCallback } from 'react'
 
