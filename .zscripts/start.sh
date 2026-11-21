@@ -54,7 +54,13 @@ cd "$BUILD_DIR" || exit 1
 ls -lah
 
 DEFAULT_PACKAGED_DB_PATH="/app/db/custom.db"
-DEFAULT_PACKAGED_DATABASE_URL="file:$DEFAULT_PACKAGED_DB_PATH"
+# PostgreSQL（嵌入式 PGlite）——本项目 prisma schema 是 provider="postgresql"
+# 且 directUrl=env("DIRECT_URL")，旧的 file: SQLite 默认值会让 PrismaClient
+# 启动即抛错（URL must start with postgresql://）。若 5439 尚未就绪，
+# instrumentation.ts → ensureEmbeddedDb() 会自建嵌入式 wire server 并重写这组
+# 环境变量；这里的默认值只负责避开非法的 file: URL。
+DEFAULT_PACKAGED_DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:5439/postgres?pgbouncer=true&connection_limit=20"
+DEFAULT_PACKAGED_DIRECT_URL="postgresql://postgres:postgres@127.0.0.1:5439/postgres"
 
 # Python 依赖在构建阶段安装进部署产物，不复用 Sandbox 的 /home/z/.venv。
 # Next.js 及其启动的子进程都会继承这组路径。
@@ -76,18 +82,17 @@ if [ -f "./next-service-dist/server.js" ]; then
     export PORT="${PORT:-3000}"
     export HOSTNAME="${HOSTNAME:-0.0.0.0}"
     export DATABASE_URL="${DATABASE_URL:-$DEFAULT_PACKAGED_DATABASE_URL}"
+    export DIRECT_URL="${DIRECT_URL:-$DEFAULT_PACKAGED_DIRECT_URL}"
 
-    if [ "$DATABASE_URL" = "$DEFAULT_PACKAGED_DATABASE_URL" ]; then
-        if [ ! -f "$DEFAULT_PACKAGED_DB_PATH" ]; then
-            echo "❌ 未找到打包后的数据库文件 $DEFAULT_PACKAGED_DB_PATH"
-            echo "   为避免生产环境启动到空数据库，启动已终止"
-            exit 1
-        fi
-
-        echo "🗄️  当前使用打包数据库: $DEFAULT_PACKAGED_DB_PATH"
+    # 打包数据库文件仅作参考（真正的嵌入式数据随 next-service-dist/db 提供）。
+    # 缺失不再致命：运行时 instrumentation 会自建嵌入式 PGlite 并应用 schema+seed。
+    if [ -f "$DEFAULT_PACKAGED_DB_PATH" ]; then
+        echo "🗄️  打包数据库文件存在: $DEFAULT_PACKAGED_DB_PATH"
     else
-        echo "🗄️  当前使用外部指定数据库: $DATABASE_URL"
+        echo "⚠️  未找到打包数据库文件 $DEFAULT_PACKAGED_DB_PATH — 继续启动（运行时自建嵌入式 PGlite）"
     fi
+    echo "🗄️  DATABASE_URL=$DATABASE_URL"
+    echo "🗄️  DIRECT_URL=$DIRECT_URL"
     
     # 后台启动 Next.js
     bun server.js &

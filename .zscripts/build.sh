@@ -135,6 +135,17 @@ if [ -d "public" ]; then
     cp -r public "$BUILD_DIR/next-service-dist/"
 fi
 
+# 重写打包内 .env：Next standalone 会原样携带项目根 .env（可能是过期的
+# file: SQLite URL——postgresql provider 下 PrismaClient 启动即失败）。
+# 固定写成与 scripts/stack-env.sh 一致的嵌入式 PGlite postgres URL；
+# DIRECT_URL 必须存在（schema.prisma: directUrl=env("DIRECT_URL")，缺失时
+# Prisma CLI/Client 直接 P1012 抛错）。
+cat > "$BUILD_DIR/next-service-dist/.env" <<'EOF'
+DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5439/postgres?pgbouncer=true&connection_limit=20
+DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:5439/postgres
+EOF
+echo "  - 重写 next-service-dist/.env 为嵌入式 PGlite postgres URL"
+
 # Python 不继承 workspace-agent 的 /home/z/.venv。若项目包含 Python 源码或
 # 依赖清单，在构建期将生产依赖固化到产物，并保持 Python 源码的项目相对路径。
 PROJECT_DIR="$NEXTJS_PROJECT_DIR" BUILD_DIR="$BUILD_DIR" \

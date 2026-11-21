@@ -80,7 +80,13 @@ main() {
     for file in $service_files; do
         service_name=$(basename "$file" .js | sed 's/mini-service-//')
         echo "▶️  启动服务: $service_name..."
-        
+
+        # 幂等守卫：该 dist 服务已在运行则跳过（重跑/看门狗不重复拉起）
+        if pgrep -f "$file" >/dev/null 2>&1; then
+            echo "⏭️  $service_name 已在运行（匹配: $file），跳过"
+            continue
+        fi
+
         # 使用 bun 运行服务（后台运行）
         bun "$file" &
         pid=$!
