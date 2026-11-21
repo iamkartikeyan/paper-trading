@@ -120,6 +120,18 @@ echo "📦 收集构建产物到 $BUILD_DIR..."
 if [ -d ".next/standalone" ]; then
     echo "  - 复制 .next/standalone"
     cp -r .next/standalone "$BUILD_DIR/next-service-dist/"
+    # FC 冷启动卫生：next build 的 file tracing 会把构建期被 prerender/instrumentation
+    # 触碰过的 db/（运行期 PGlite 数据：pglite-embedded 等，实测上千个文件、几十 MB
+    # 的「正在写入」脏快照）一并带进 .next/standalone/db。若留在包内，FC 冷启动时
+    # resolveDataDir() 会先命中 next-service-dist/db（cwd 的候选 [0]），先做 WAL
+    # 恢复才能就绪 → 极易拖过 120s 健康检查 → "problem deploying"。删除它：
+    # 运行时 resolveDataDir() 回落到 <bundle>/db（仅剩 legacy custom.db），该目录
+    # 缺失时 ensureEmbeddedDb()（src/lib/server/embedded-db.ts boot()）自动
+    # mkdir + 全新 PGlite 初始化 + SCHEMA_SQL + seed（秒级）。
+    if [ -d "$BUILD_DIR/next-service-dist/db" ]; then
+        echo "  - 删除 tracing 带入的 next-service-dist/db（运行期数据快照，不进部署包）"
+        rm -rf "$BUILD_DIR/next-service-dist/db"
+    fi
 fi
 
 # 复制 Next.js 静态文件

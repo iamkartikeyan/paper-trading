@@ -11,15 +11,24 @@ TARGET_DB_PATH="$TARGET_DB_DIR/custom.db"
 
 mkdir -p "$TARGET_DB_DIR"
 
+# FC 冷启动健康窗口只有 120s。db/pglite-embedded / db/pglite-data 是构建时从
+# 「正在写入」的 dev 数据库热拷贝出来的脏快照（实测 126MB+），整目录打进部署包
+# 后，FC 容器冷启动必须先做 WAL/事务恢复才能就绪，极易拖过健康检查超时
+# → 线上 "problem deploying" 的主因。因此只携带极小的 legacy custom.db
+# （≈6.6MB，运行期已无代码读取——provider 已是 postgresql，仅保留它让下方
+# 的打包卫兵继续生效），排除一切运行期数据目录。
+# 安全性依据 src/lib/server/embedded-db.ts boot()：对缺失的 db/pglite-embedded
+# 会自动 mkdirSync(recursive) + 全新 PGlite 初始化 + 应用打包内 SCHEMA_SQL +
+# seed demo/admin 账号（秒级完成），无需预置任何数据目录。
 if [ -f "$SOURCE_DB_PATH" ]; then
-    echo "🗄️  复制 Preview 数据库到构建产物..."
-    cp -a "$SOURCE_DB_DIR/." "$TARGET_DB_DIR/"
-    # 打包卫生：pglite-embedded.quarantine* 是嵌入式 PGlite 崩溃后的取证残留，
-    # 不应进入部署产物（白白增大包体）。
-    rm -rf "$TARGET_DB_DIR"/pglite-embedded.quarantine* 2>/dev/null
+    echo "🗄️  复制 legacy custom.db 到构建产物（运行期数据目录一律排除）..."
+    cp -a "$SOURCE_DB_PATH" "$TARGET_DB_PATH"
 else
     echo "ℹ️  未找到 Preview 数据库 db/custom.db，将初始化空的生产数据库"
 fi
+# 保险：TARGET 内不应存在任何运行期数据目录（旧构建残留/误拷贝时清除）。
+rm -rf "$TARGET_DB_DIR"/pglite-embedded "$TARGET_DB_DIR"/pglite-data \
+       "$TARGET_DB_DIR"/pglite-embedded.quarantine* 2>/dev/null
 
 echo "🗄️  同步构建产物中的数据库结构..."
 (
