@@ -199,6 +199,12 @@ CREATE TABLE "NewsCache" (
     "source" TEXT NOT NULL,
     "url" TEXT NOT NULL,
     "symbol" TEXT,
+    "category" TEXT,
+    "sentiment" TEXT,
+    "summary" TEXT,
+    "symbols" TEXT NOT NULL DEFAULT '[]',
+    "imageUrl" TEXT,
+    "provider" TEXT NOT NULL DEFAULT 'gnews',
     "publishedAt" TIMESTAMP(3) NOT NULL,
     "fetchedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -337,6 +343,12 @@ CREATE INDEX "NewsCache_publishedAt_idx" ON "NewsCache"("publishedAt");
 CREATE INDEX "NewsCache_symbol_publishedAt_idx" ON "NewsCache"("symbol", "publishedAt");
 
 -- CreateIndex
+CREATE INDEX "NewsCache_fetchedAt_idx" ON "NewsCache"("fetchedAt");
+
+-- CreateIndex
+CREATE INDEX "NewsCache_category_publishedAt_idx" ON "NewsCache"("category", "publishedAt");
+
+-- CreateIndex
 CREATE INDEX "Instrument_exchange_idx" ON "Instrument"("exchange");
 
 -- CreateIndex
@@ -381,35 +393,3 @@ ALTER TABLE "PortfolioSnapshot" ADD CONSTRAINT "PortfolioSnapshot_portfolioId_fk
 -- AddForeignKey
 ALTER TABLE "PriceAlert" ADD CONSTRAINT "PriceAlert_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
-
--- ═══════════════════════════════════════════════════════════════════════════
--- Supabase extras — safe defaults, no Supabase-only features required
--- ═══════════════════════════════════════════════════════════════════════════
-
--- OhlcvData grows fastest (historical candles). Auto-cleanup of candles older
--- than 3 years keeps the project inside Supabase's free tier comfortably.
--- Uncomment and adjust when you enable pg_cron:
--- create extension if not exists pg_cron;
--- select cron.schedule('ohlcv-retention', '0 3 * * *',
---   $$delete from "OhlcvData" where "timestamp" < now() - interval '3 years'$$);
-
--- Row Level Security: the app talks to Postgres ONLY through the server
--- (Prisma over the direct/pooled connection strings), never from browsers,
--- so RLS is intentionally left OFF. If you ever expose these tables to
--- Supabase client SDKs, enable RLS first — it denies anon/authenticated
--- access by default (service_role and the postgres user bypass it):
--- alter table "User" enable row level security;
--- alter table "RefreshToken" enable row level security;
--- alter table "Portfolio" enable row level security;
--- alter table "Holding" enable row level security;
--- alter table "Order" enable row level security;
--- alter table "Trade" enable row level security;
--- alter table "LedgerEntry" enable row level security;
--- alter table "Watchlist" enable row level security;
--- alter table "WatchlistItem" enable row level security;
--- alter table "OhlcvData" enable row level security;
--- alter table "PortfolioSnapshot" enable row level security;
--- alter table "PriceAlert" enable row level security;
--- alter table "NewsCache" enable row level security;
--- alter table "Instrument" enable row level security;
--- alter table "MarketPrice" enable row level security;
