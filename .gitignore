@@ -56,3 +56,17 @@ server.log
 db/custom.db-shm
 db/custom.db-wal
 tool-results/
+
+# runtime database (embedded PGlite) — not source code
+db/pglite-data/*
+db/pglite-embedded/*
+db/pglite-*.quarantine*
+db/pglite-data/postmaster.pid
+!db/.gitkeep
+
+# env files with secrets
+.env
+.env.local
+
+# agent context
+/agent-ctx
