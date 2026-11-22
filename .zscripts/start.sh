@@ -81,8 +81,14 @@ if [ -f "./next-service-dist/server.js" ]; then
     export NODE_ENV=production
     export PORT="${PORT:-3000}"
     export HOSTNAME="${HOSTNAME:-0.0.0.0}"
-    export DATABASE_URL="${DATABASE_URL:-$DEFAULT_PACKAGED_DATABASE_URL}"
-    export DIRECT_URL="${DIRECT_URL:-$DEFAULT_PACKAGED_DIRECT_URL}"
+    # Unconditional override: platform injects file: URLs which are invalid for
+    # this app's postgresql Prisma provider. Runtime instrumentation self-hosts
+    # PGlite on 5439 and rewrites these env vars if needed.
+    export DATABASE_URL="$DEFAULT_PACKAGED_DATABASE_URL"
+    export DIRECT_URL="$DEFAULT_PACKAGED_DIRECT_URL"
+    # Writable data dir for embedded PGlite - the FC /app layer may deny writes
+    # (EPERM "operation not permitted"), /tmp is always writable.
+    export EMBEDDED_DB_DATA_DIR="${EMBEDDED_DB_DATA_DIR:-/tmp/tradesim-pglite}"
 
     # 打包数据库文件仅作参考（真正的嵌入式数据随 next-service-dist/db 提供）。
     # 缺失不再致命：运行时 instrumentation 会自建嵌入式 PGlite 并应用 schema+seed。
@@ -99,13 +105,35 @@ if [ -f "./next-service-dist/server.js" ]; then
     NEXT_PID=$!
     pids="$NEXT_PID"
     
-    # 等待一小段时间检查进程是否成功启动
+    # 进程存活检查 + HTTP 就绪等待（嵌入式 PGlite 初始化可能需要数十秒）
+    # 关键：绝不在此处 exit 1 —— 必须让脚本走到 exec caddy，容器才能存活。
     sleep 1
     if ! kill -0 "$NEXT_PID" 2>/dev/null; then
-        echo "❌ Next.js 服务器启动失败"
-        exit 1
+        echo "⚠️ Next.js 进程 1 秒内退出 — 重启一次（数据目录: $EMBEDDED_DB_DATA_DIR）"
+        bun server.js &
+        NEXT_PID=$!
+        pids="$NEXT_PID"
+        sleep 1
+    fi
+    NEXT_HTTP_READY=0
+    ATTEMPT=0
+    while [ $ATTEMPT -lt 15 ]; do
+        ATTEMPT=$((ATTEMPT + 1))
+        if ! kill -0 "$NEXT_PID" 2>/dev/null; then
+            echo "❌ Next.js 进程已退出（第 $ATTEMPT 次检查）— 继续启动其余服务"
+            break
+        fi
+        if curl -s -o /dev/null --max-time 2 "http://127.0.0.1:${PORT}/" 2>/dev/null; then
+            NEXT_HTTP_READY=1
+            break
+        fi
+        echo "⏳ Next.js 尚未就绪（第 $ATTEMPT/15 次检查）"
+        sleep 4
+    done
+    if [ "$NEXT_HTTP_READY" = "1" ]; then
+        echo "✅ Next.js 服务器已就绪 (PID: $NEXT_PID, Port: $PORT)"
     else
-        echo "✅ Next.js 服务器已启动 (PID: $NEXT_PID, Port: $PORT)"
+        echo "⚠️ Next.js 未在等待窗口内就绪 — 继续启动其余服务（Caddy 将代理 :3000）"
     fi
     
     cd ../

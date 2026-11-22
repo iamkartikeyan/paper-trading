@@ -65,6 +65,11 @@ function portOpen(port: number): Promise<boolean> {
  * walk up like instrumentation-node does.
  */
 function resolveDataDir(): string {
+  // Explicit override (e.g. packaged start.sh → /tmp/tradesim-pglite) when the
+  // default db/ location isn't writable (FC /app layer → EPERM at PGlite init).
+  if (process.env.EMBEDDED_DB_DATA_DIR) {
+    return process.env.EMBEDDED_DB_DATA_DIR
+  }
   const candidates = [
     join(process.cwd(), 'db', 'pglite-embedded'),
     join(process.cwd(), '..', 'db', 'pglite-embedded'),
