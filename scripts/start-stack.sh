@@ -9,11 +9,12 @@
 # Usage: bash scripts/start-stack.sh
 
 set -u
-cd /home/z/my-project
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR/.."
 source scripts/stack-env.sh
 mkdir -p db
 
-tcp_up() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null && exec 3>&- && return 0 || return 1; }
+tcp_up() { nc -z 127.0.0.1 "$1" 2>/dev/null; }
 
 # ---------- 1) database ----------
 if tcp_up 5439; then
@@ -44,14 +45,14 @@ bun prisma/seed.ts > /tmp/seed.log 2>&1 \
   || { echo "[stack] WARN seed failed:"; tail -5 /tmp/seed.log; }
 
 # ---------- 4) engine ----------
-if curl -s --max-time 3 http://127.0.0.1:3103/healthz 2>/dev/null | rg -q '"ok":true'; then
+if curl -s --max-time 3 http://127.0.0.1:3103/healthz 2>/dev/null | grep -q '"ok":true'; then
   echo "[stack] engine already up on 3103"
 else
   echo "[stack] starting engine…"
   (cd mini-services/trading-engine && nohup bun index.ts > /tmp/engine.log 2>&1 &)
   ok=0
   for i in $(seq 1 40); do
-    curl -s --max-time 3 http://127.0.0.1:3103/healthz 2>/dev/null | rg -q '"ok":true' \
+    curl -s --max-time 3 http://127.0.0.1:3103/healthz 2>/dev/null | grep -q '"ok":true' \
       && { ok=1; echo "[stack] engine healthy (${i}s)"; break; }
     sleep 1
   done
