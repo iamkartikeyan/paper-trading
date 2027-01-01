@@ -1,71 +1,163 @@
 'use client'
 
 /**
- * Stock detail — the research terminal: live header, candles, order panel,
- * fundamentals, financial statements, shareholding, peers, analysts,
- * corporate actions, technicals, market depth & news.
+ * Unified instrument detail page for equities, indices, and ETFs.
+ * Backed 100% by real live engine quotes, real historical OHLCV candles,
+ * and cached Yahoo company fundamentals.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { motion } from 'framer-motion'
-import { navigate } from '@/lib/hash-router'
+import { navigate, useHashRoute } from '@/lib/hash-router'
 import { api } from '@/lib/api'
 import { useLiveStore } from '@/stores/live-store'
 import { subscribeSymbols } from '@/lib/socket'
-import { CandleChart, type Timeframe } from '../candle-chart'
+import { CandleChart, TIMEFRAMES, type Timeframe } from '../candle-chart'
 import { OrderPanel } from '../order-panel'
-import { PriceCell, ChangePill, SkeletonBox, ChangePill as Pill } from '../atoms'
+import { WatchlistStarButton } from '../watchlist-star-button'
+import { SkeletonBox, ChangePill as Pill, PriceCell } from '../atoms'
 import { formatINR, formatQty, formatSymbolMoney, prettySymbol, timeAgo } from '@/lib/format'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Card, CardContent } from '@/components/ui/card'
-import { COMPANY_MAP } from '@shared/instruments-data'
+import { Button } from '@/components/ui/button'
+import { COMPANY_MAP, ETF_MAP } from '@shared/instruments-data'
+import { INDEX_META, isIndexSymbol } from '@shared/universe'
+import { getMarketStatus } from '@shared/market-hours'
 import { CompanyLogo } from '../company-logo'
 import { cn } from '@/lib/utils'
 import {
-  Building2, LineChart, Users2, GitCompareArrows, Newspaper, Gauge,
-  BarChart3, ReceiptIndianRupee, Trophy, CalendarClock, Layers,
+  GitCompareArrows, Newspaper, Gauge, BarChart3, ReceiptIndianRupee,
+  Layers, ArrowUp, ArrowDown, ChevronRight, ExternalLink, LayoutGrid,
 } from 'lucide-react'
 
-function compactBig(n: number | null | undefined): string {
-  if (n == null || !Number.isFinite(n)) return '—'
+function compactBig(n: number | null | undefined, isUSD = false): string {
+  if (n == null || !Number.isFinite(n) || n <= 0) return ''
+  if (isUSD) {
+    if (n >= 1e12) return `$${(n / 1e12).toFixed(2)}T`
+    if (n >= 1e9) return `$${(n / 1e9).toFixed(2)}B`
+    if (n >= 1e6) return `$${(n / 1e6).toFixed(1)}M`
+    return `$${n.toLocaleString('en-US', { maximumFractionDigits: 0 })}`
+  }
   if (n >= 1e12) return `₹${(n / 1e12).toFixed(2)}T`
   if (n >= 1e7) return `₹${(n / 1e7).toFixed(2)}Cr`
   if (n >= 1e5) return `₹${(n / 1e5).toFixed(2)}L`
   return `₹${formatINR(n, { decimals: 0 })}`
 }
 
+function isValidTimeframe(x: string | null): x is Timeframe {
+  return !!x && (TIMEFRAMES as readonly string[]).includes(x.toLowerCase())
+}
+
 interface StockDetail {
   symbol: string
-  company: { name: string; sector: string; industry: string; mcapCr: number; mcapClass: string; promoterPct: number; fiiPct: number; diiPct: number; divYield: number; pe: number; pb: number; isNifty50: boolean } | null
-  quote: { ltp: number; change: number; changePct: number; open: number; dayHigh: number; dayLow: number; prevClose: number; volume: number }
-  week52: { high: number; low: number }
-  returns: { d1: number; w1: number; m1: number; m6: number; y1: number; y5: number }
-  fundamentals: Record<string, number> | null
-  financials: {
-    annual: Array<{ year: number; revenue: number; pat: number; opm: number; eps: number; roe: number }>
-    quarters: Array<{ quarter: string; revenue: number; pat: number; growthYoy: number; margin: number }>
-    balanceSheet: Array<{ year: number; equity: number; reserves: number; borrowings: number; assets: number; liabilities: number; cash: number }>
-    cashFlow: Array<{ year: number; cfo: number; capex: number; cff: number; cfi: number; fcf: number }>
+  kind?: 'INDEX' | 'EQUITY' | 'ETF'
+  index?: { name: string; exchange: string } | null
+  company: {
+    name: string
+    sector: string
+    industry: string
+    mcapCr: number
+    mcapClass: string
+    isNifty50: boolean
   } | null
-  shareholding: Array<{ quarter: string; promoters: number; fii: number; dii: number; public_: number; pledge: number }>
-  dividends: Array<{ date: string; amount: number; type: string }>
-  corporateActions: Array<{ date: string; action: string; details: string }>
-  analysts: { ratings: Array<{ firm: string; rating: string; target: number; upsidePct: number }>; consensus: string; avgTarget: number; highTarget: number; lowTarget: number } | null
+  etf?: { name: string; category: string; tracks: string; aumCr: number; expenseRatio: number } | null
+  quote: {
+    ltp: number
+    change: number
+    changePct: number
+    open: number
+    dayHigh: number
+    dayLow: number
+    prevClose: number
+    volume: number
+  } | null
+  week52: { high: number; low: number } | null
+  returns: {
+    d1: number | null
+    w1: number | null
+    m1: number | null
+    m6: number | null
+    y1: number | null
+    y5: number | null
+  } | null
+  fundamentals: {
+    marketCapCr: number | null
+    pe: number | null
+    pb: number | null
+    eps: number | null
+    bookValue: number | null
+    beta: number | null
+    roe: number | null
+    roa: number | null
+    debtToEquity: number | null
+    dividendYield: number | null
+    profitMarginPct: number | null
+    ebitdaMarginPct: number | null
+    revenueCr: number | null
+  } | null
+  financials: {
+    currency: string
+    annual: Array<{ period: string; revenueCr: number; netIncomeCr: number | null; marginPct: number | null }>
+    quarters: Array<{ period: string; revenueCr: number; netIncomeCr: number | null; marginPct: number | null }>
+  } | null
+  shareholding: {
+    promotersPct: number
+    institutionsPct: number
+    publicPct: number
+    institutionsCount: number | null
+    source: 'yahoo' | 'reference'
+  } | null
+  analystTrend: {
+    strongBuy: number
+    buy: number
+    hold: number
+    sell: number
+    strongSell: number
+  } | null
+  targetMeanPrice: number | null
+  profile: {
+    description: string
+    website: string | null
+    employees: number | null
+  } | null
   peers: Array<{ symbol: string; name: string; ltp: number; changePct: number; pe: number; mcapCr: number }>
-  technicals: { sma20: number; sma50: number; sma200: number; rsi: number; macd: number; macdSignal: number; macdHist: number; avgVolume: number; vwap20: number; trend: string; signal: string } | null
-  depth: { buy: Array<{ price: number; qty: number; orders: number }>; sell: Array<{ price: number; qty: number; orders: number }> }
-  news: Array<{ id: string; headline: string; summary: string; source: string; publishedAt: number; sentiment: string }>
+  constituents: Array<{ symbol: string; name: string; sector: string; ltp: number; changePct: number; mcapCr: number }>
+  technicals: {
+    sma20: number | null
+    sma50: number | null
+    sma200: number | null
+    rsi: number | null
+    macd: number | null
+    macdSignal: number | null
+    macdHist: number | null
+    avgVolume: number | null
+    vwap20: number | null
+    trend: string
+    signal: string
+  } | null
+  news: Array<{ id: string; headline: string; summary: string; source: string; publishedAt: number | string; sentiment: string }>
 }
 
 export function StockView({ symbol }: { symbol: string }) {
-  const [timeframe, setTimeframe] = useState<Timeframe>('1D')
+  const route = useHashRoute()
+  const orderPanelRef = useRef<HTMLDivElement>(null)
+  const [requestedSide, setRequestedSide] = useState<{ side: 'BUY' | 'SELL'; seq: number } | null>(null)
+  const [finView, setFinView] = useState<'quarters' | 'annual'>('quarters')
+
+  const urlTf = route.query.get('tf')?.toLowerCase() ?? null
+  const timeframe: Timeframe = isValidTimeframe(urlTf) ? urlTf : '1y'
+  const setTimeframe = (nextTf: Timeframe) => {
+    navigate(`/stock/${encodeURIComponent(symbol)}?tf=${encodeURIComponent(nextTf)}`, { replace: true })
+  }
+
   const tick = useLiveStore(s => s.quotes[symbol] ?? null)
   const connection = useLiveStore(s => s.connection)
+  const storeMarketOpen = useLiveStore(s => s.marketOpen)
+  const marketOpen = useMemo(() => storeMarketOpen || getMarketStatus().isOpen, [storeMarketOpen])
 
   const { data: quoteRes } = useQuery({
     queryKey: ['quote', symbol],
     queryFn: () => api<any>(`/api/market/quote/${encodeURIComponent(symbol)}`),
-    refetchInterval: connection === 'CONNECTED' ? 30000 : 8000,
+    refetchInterval: marketOpen ? (connection === 'CONNECTED' ? 30000 : 8000) : false,
     retry: 1,
   })
 
@@ -86,540 +178,855 @@ export function StockView({ symbol }: { symbol: string }) {
 
   const q = tick ?? quoteRes?.quote ?? detail?.quote ?? null
   const company = COMPANY_MAP.get(symbol)
+  const etf = ETF_MAP.get(symbol)
+  const isIndex = isIndexSymbol(symbol) || symbol.startsWith('^')
+  const isEtf = !!etf || symbol.includes('BEES') || symbol.includes('ETF')
   const isINR = symbol.endsWith('.NS') || symbol.endsWith('.BO') || symbol.startsWith('^')
-  const isIndex = symbol.startsWith('^')
-  const isEtf = symbol.includes('BEES') || symbol.includes('ETF')
+  const currency: 'INR' | 'USD' = isINR ? 'INR' : 'USD'
   const meta = detail?.company
+
+  const exchangeTag =
+    symbol.endsWith('.BO') || symbol === '^BSESN'
+      ? 'BSE'
+      : symbol.endsWith('.NS') || symbol.startsWith('^NSE') || symbol.startsWith('^CNX') || symbol === '^INDIAVIX'
+        ? 'NSE'
+        : (company?.exchange ?? (isINR ? 'NSE' : 'US'))
+
+  const typeSubtitle = isIndex
+    ? `${exchangeTag} Index`
+    : isEtf
+      ? `${exchangeTag} ETF${etf?.tracks ? ` · Tracks ${etf.tracks}` : ''}`
+      : meta?.sector
+        ? `${exchangeTag} · ${meta.sector}${meta.industry ? ` · ${meta.industry}` : ''}`
+        : `${exchangeTag} Equity`
+
+  const displayName = isIndex
+    ? (INDEX_META[symbol]?.label ?? detail?.index?.name ?? q?.name ?? prettySymbol(symbol).replace(/^\^/, ''))
+    : (meta?.name ?? etf?.name ?? company?.name ?? q?.name ?? prettySymbol(symbol))
+
+  const triggerOrderSide = (side: 'BUY' | 'SELL') => {
+    setRequestedSide(prev => ({ side, seq: (prev?.seq ?? 0) + 1 }))
+    orderPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }
+
+  const formatVal = (v: number) => (isIndex ? formatINR(v) : isINR ? `₹${formatINR(v)}` : `$${v.toFixed(2)}`)
+  const tickTs = q?.ts ?? quoteRes?.lastTickAt ?? null
+  const updatedTimeIST = tickTs
+    ? new Date(tickTs).toLocaleTimeString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      })
+    : null
+
+  const ltpNum = q?.ltp != null ? Number(q.ltp) : null
+  const dayLow = q?.dayLow != null && Number(q.dayLow) > 0 ? Number(q.dayLow) : null
+  const dayHigh = q?.dayHigh != null && Number(q.dayHigh) > 0 ? Number(q.dayHigh) : null
+  const w52Low = detail?.week52?.low ?? q?.fiftyTwoWeekLow ?? null
+  const w52High = detail?.week52?.high ?? q?.fiftyTwoWeekHigh ?? null
+
+  const sessionStats: Array<{ label: string; value: string }> = []
+  if (q?.open != null && Number(q.open) > 0) sessionStats.push({ label: 'Open', value: formatVal(Number(q.open)) })
+  if (q?.prevClose != null && Number(q.prevClose) > 0) sessionStats.push({ label: 'Prev close', value: formatVal(Number(q.prevClose)) })
+  if (!isIndex && q?.volume != null && Number(q.volume) > 0) sessionStats.push({ label: 'Volume', value: formatQty(Number(q.volume)) })
+  if (detail?.fundamentals?.marketCapCr) {
+    const mc = compactBig(detail.fundamentals.marketCapCr * 1e7, !isINR)
+    if (mc) sessionStats.push({ label: 'Market cap', value: mc })
+  }
+  if (!isIndex && meta?.mcapClass) sessionStats.push({ label: 'Segment', value: `${meta.mcapClass[0]}${meta.mcapClass.slice(1).toLowerCase()} cap` })
+  if (!isIndex && detail?.fundamentals?.pe != null) {
+    sessionStats.push({ label: 'P/E (TTM)', value: Number(detail.fundamentals.pe).toFixed(2) })
+  }
+
+  const changeVal = Number(q?.change ?? 0)
+  const changePctVal = Number(q?.changePct ?? 0)
+  const isUp = changeVal >= 0
+
+  const returnItems = detail?.returns
+    ? (
+        [
+          ['1D', detail.returns.d1],
+          ['1W', detail.returns.w1],
+          ['1M', detail.returns.m1],
+          ['6M', detail.returns.m6],
+          ['1Y', detail.returns.y1],
+          ['5Y', detail.returns.y5],
+        ] as Array<[string, number | null]>
+      ).filter(([, val]) => val != null && Number.isFinite(val))
+    : []
+
+  const defaultTab = isIndex
+    ? (detail?.constituents?.length ? 'constituents' : 'technicals')
+    : 'overview'
 
   return (
     <div className="mx-auto max-w-7xl space-y-4">
-      {/* ============ Live header ============ */}
-      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="glass rounded-2xl p-5">
+      {/* ============ Header ============ */}
+      <div className="glass rounded-2xl p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2.5">
-              {isIndex ? (
-                <span className="gradient-primary flex h-10 w-10 items-center justify-center rounded-xl text-sm font-extrabold text-white">{prettySymbol(symbol).slice(1, 3)}</span>
-              ) : (
-                <CompanyLogo symbol={symbol} name={q?.name ?? meta?.name ?? detail?.company?.name} size={40} rounded="rounded-xl" />
-              )}
-              <h1 className="font-[family-name:var(--font-display)] text-2xl font-bold sm:text-3xl">{prettySymbol(symbol)}</h1>
-              <span className="rounded-md border border-border bg-muted/70 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">{isINR ? 'NSE' : 'NASDAQ'}</span>
-              {meta?.isNifty50 && <span className="rounded-md bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-accent">NIFTY 50</span>}
-              {meta && <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">{meta.mcapClass} CAP</span>}
+            <div className="flex items-center gap-3">
+              <CompanyLogo symbol={symbol} name={displayName} size={44} rounded="rounded-xl" />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="font-[family-name:var(--font-display)] text-2xl font-bold tracking-tight sm:text-3xl">
+                    {displayName}
+                  </h1>
+                  <span className="rounded-md border border-border bg-muted/70 px-2 py-0.5 text-xs font-semibold text-muted-foreground">
+                    {exchangeTag}
+                  </span>
+                </div>
+                <p className="mt-0.5 truncate text-xs font-medium text-muted-foreground">{typeSubtitle}</p>
+              </div>
             </div>
-            <p className="mt-0.5 truncate text-sm text-muted-foreground">{q?.name ?? meta?.name ?? detail?.company?.name ?? symbol}</p>
-            <div className="mt-3 flex flex-wrap items-baseline gap-3">
+
+            <div className="mt-4 flex flex-wrap items-baseline gap-3">
               {!q ? (
-                <SkeletonBox className="h-10 w-40" />
+                <SkeletonBox className="h-10 w-44" />
               ) : (
                 <>
-                  <div className="font-[family-name:var(--font-display)] text-3xl font-bold sm:text-4xl">
-                    <PriceCell value={q.ltp} format={isINR ? 'inr' : 'usd'} />
+                  <div className="num font-[family-name:var(--font-display)] text-3xl font-bold tracking-tight sm:text-4xl">
+                    {formatVal(Number(q.ltp))}
                   </div>
-                  <div className="pb-1">
-                    <ChangePill change={q.change} changePct={q.changePct} currency={isINR ? 'INR' : 'USD'} />
-                    <p className="mt-0.5 text-[10px] text-muted-foreground">
-                      Real-time feed · {new Date(q.ts ?? Date.now()).toLocaleTimeString('en-IN', { hour12: false })} IST
-                    </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={cn('num inline-flex items-center gap-1 text-sm font-semibold', isUp ? 'text-up' : 'text-down')}>
+                      {isUp ? <ArrowUp className="h-3.5 w-3.5" /> : <ArrowDown className="h-3.5 w-3.5" />}
+                      {isUp ? '+' : '-'}{formatVal(Math.abs(changeVal))} ({isUp ? '+' : ''}{changePctVal.toFixed(2)}%)
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {updatedTimeIST ? `Updated ${updatedTimeIST} IST` : ''}
+                      {!marketOpen ? `${updatedTimeIST ? ' · ' : ''}Market closed` : ''}
+                    </span>
                   </div>
                 </>
               )}
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-x-8 gap-y-2.5 text-xs sm:grid-cols-3">
-            {q && (
+
+          {/* Primary Actions */}
+          <div className="flex flex-wrap items-center gap-2">
+            {!isIndex ? (
               <>
-                <Stat label="Day range" value={`${formatSymbolMoney(symbol, q.dayLow)} – ${formatSymbolMoney(symbol, q.dayHigh)}`} />
-                <Stat label="Volume" value={formatQty(q.volume)} />
-                <Stat label="Prev close" value={formatSymbolMoney(symbol, q.prevClose)} />
-                <Stat label="Open" value={formatSymbolMoney(symbol, q.open)} />
-                <Stat label="Bid / Ask" value={q.bid && q.ask ? `${Number(q.bid).toFixed(2)} / ${Number(q.ask).toFixed(2)}` : '—'} />
-                <Stat label="52W range" value={detail ? `${fmt(detail.week52.low)} – ${fmt(detail.week52.high)}` : '—'} />
+                <Button
+                  size="sm"
+                  onClick={() => triggerOrderSide('BUY')}
+                  className="h-9 bg-primary px-4 text-xs font-bold text-[#042016] hover:bg-[#00B386]"
+                >
+                  Buy
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => triggerOrderSide('SELL')}
+                  className="h-9 bg-rose-600 px-4 text-xs font-bold text-white hover:bg-rose-700"
+                >
+                  Sell
+                </Button>
               </>
+            ) : (
+              <Button
+                size="sm"
+                onClick={() => navigate(`/option-chain?symbol=${encodeURIComponent(symbol)}`)}
+                className="gradient-primary h-9 gap-1.5 px-4 text-xs font-semibold"
+              >
+                <Layers className="h-3.5 w-3.5" /> Open option chain
+              </Button>
             )}
+            <WatchlistStarButton symbol={symbol} label={displayName} showLabel className="h-9" />
           </div>
         </div>
-        {/* returns strip */}
-        {detail && !isIndex && (
-          <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-4">
-            {([['1D', detail.returns.d1], ['1W', detail.returns.w1], ['1M', detail.returns.m1], ['6M', detail.returns.m6], ['1Y', detail.returns.y1], ['5Y', detail.returns.y5]] as const).map(([label, val]) => (
-              <span key={label} className="rounded-lg bg-muted/70 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
-                {label} <span className={cn('num font-bold', val >= 0 ? 'text-up' : 'text-down')}>{val >= 0 ? '+' : ''}{Number(val ?? 0).toFixed(2)}%</span>
-              </span>
-            ))}
+
+        {/* Visual Day & 52W Price Range Bars */}
+        {(dayLow != null && dayHigh != null) || (w52Low != null && w52High != null) ? (
+          <div className="mt-4 grid gap-4 border-t border-border pt-4 sm:grid-cols-2">
+            {dayLow != null && dayHigh != null && ltpNum != null && (
+              <RangeSliderBar label="Today's range" low={dayLow} high={dayHigh} current={ltpNum} formatVal={formatVal} />
+            )}
+            {w52Low != null && w52High != null && ltpNum != null && (
+              <RangeSliderBar label="52-week range" low={Number(w52Low)} high={Number(w52High)} current={ltpNum} formatVal={formatVal} />
+            )}
+          </div>
+        ) : null}
+
+        {/* Real Historical Returns Strip */}
+        {returnItems.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-2 border-t border-border/70 pt-3">
+            {returnItems.map(([label, val]) => {
+              const v = Number(val)
+              const flat = Math.abs(v) < 0.005
+              const up = v > 0.005
+              return (
+                <div key={label} className="flex items-center gap-1.5 rounded-lg bg-muted/60 px-2.5 py-1 text-xs">
+                  <span className="font-medium text-muted-foreground">{label}</span>
+                  <span className={cn('num font-semibold', flat ? 'text-muted-foreground' : up ? 'text-up' : 'text-down')}>
+                    {flat ? '0.00%' : `${up ? '▲ +' : '▼ '}${v.toFixed(2)}%`}
+                  </span>
+                </div>
+              )
+            })}
           </div>
         )}
-      </motion.div>
+      </div>
 
+      {/* ============ Chart + Research + Right Rail ============ */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_340px]">
-        {/* ============ Left: chart + research tabs ============ */}
+        {/* Left: CandleChart + Real Tabs */}
         <div className="min-w-0 space-y-4">
-          <CandleChart symbol={symbol} timeframe={timeframe} onTimeframeChange={setTimeframe} marketOpen />
+          <CandleChart
+            symbol={symbol}
+            label={displayName}
+            timeframe={timeframe}
+            onTimeframeChange={setTimeframe}
+            marketOpen={marketOpen}
+            currency={currency}
+            livePrice={ltpNum}
+            changePct={q?.changePct != null ? Number(q.changePct) : null}
+          />
 
-          {/* research tabs */}
-          {detail && !isIndex && (
-            <Tabs defaultValue="overview">
+          {detail && (
+            <Tabs key={`${symbol}:${defaultTab}`} defaultValue={defaultTab}>
               <TabsList className="nice-scroll h-auto w-max max-w-full gap-1 overflow-x-auto bg-muted/60 p-1">
-                {[
-                  ['overview', 'Overview', BarChart3],
-                  ['company', 'Company', Building2],
-                  ['financials', 'Financials', ReceiptIndianRupee],
-                  ['shareholding', 'Shareholding', Users2],
-                  ['peers', 'Peers', GitCompareArrows],
-                  ['analysts', 'Analysts', Trophy],
-                  ['actions', 'Actions & Dividends', CalendarClock],
-                  ['technicals', 'Technicals', Gauge],
-                  ['news', 'News', Newspaper],
-                ].map(([v, label, Icon]) => (
-                  <TabsTrigger key={v as string} value={v as string} className="gap-1.5 rounded-lg px-3 py-1.5 text-xs data-[state=active]:bg-card">
-                    {/* @ts-expect-error icon */}
-                    <Icon className="h-3.5 w-3.5" /> {label as string}
+                {!isIndex && !isEtf && (
+                  <>
+                    <TabsTrigger value="overview" className="gap-1.5 rounded-lg px-3 py-1.5 text-xs data-[state=active]:bg-card">
+                      <BarChart3 className="h-3.5 w-3.5" /> Fundamentals
+                    </TabsTrigger>
+                    {detail.financials && (
+                      <TabsTrigger value="financials" className="gap-1.5 rounded-lg px-3 py-1.5 text-xs data-[state=active]:bg-card">
+                        <ReceiptIndianRupee className="h-3.5 w-3.5" /> Financials
+                      </TabsTrigger>
+                    )}
+                  </>
+                )}
+                {isIndex && detail.constituents.length > 0 && (
+                  <TabsTrigger value="constituents" className="gap-1.5 rounded-lg px-3 py-1.5 text-xs data-[state=active]:bg-card">
+                    <LayoutGrid className="h-3.5 w-3.5" /> Constituents ({detail.constituents.length})
                   </TabsTrigger>
-                ))}
+                )}
+                {isEtf && detail.etf && (
+                  <TabsTrigger value="overview" className="gap-1.5 rounded-lg px-3 py-1.5 text-xs data-[state=active]:bg-card">
+                    <BarChart3 className="h-3.5 w-3.5" /> ETF Info
+                  </TabsTrigger>
+                )}
+                {detail.technicals && (
+                  <TabsTrigger value="technicals" className="gap-1.5 rounded-lg px-3 py-1.5 text-xs data-[state=active]:bg-card">
+                    <Gauge className="h-3.5 w-3.5" /> Technicals
+                  </TabsTrigger>
+                )}
+                {!isIndex && detail.peers.length > 0 && (
+                  <TabsTrigger value="peers" className="gap-1.5 rounded-lg px-3 py-1.5 text-xs data-[state=active]:bg-card">
+                    <GitCompareArrows className="h-3.5 w-3.5" /> Peers
+                  </TabsTrigger>
+                )}
+                <TabsTrigger value="news" className="gap-1.5 rounded-lg px-3 py-1.5 text-xs data-[state=active]:bg-card">
+                  <Newspaper className="h-3.5 w-3.5" /> News
+                </TabsTrigger>
               </TabsList>
 
-              {/* ---- Overview ---- */}
-              <TabsContent value="overview" className="mt-3">
-                <Card><CardContent className="p-5">
-                  <h3 className="mb-3 text-sm font-bold">Key Statistics</h3>
-                  <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3 lg:grid-cols-4">
-                    <Stat label="Market cap" value={meta ? `₹${formatINR(meta.mcapCr * 1e7, { decimals: 0 })}` : '—'} />
-                    <Stat label="P/E (TTM)" value={detail.fundamentals?.pe != null ? Number(detail.fundamentals.pe).toFixed(2) : '—'} />
-                    <Stat label="P/B" value={detail.fundamentals?.pb != null ? Number(detail.fundamentals.pb).toFixed(2) : '—'} />
-                    <Stat label="EPS" value={detail.fundamentals ? `₹${Number(detail.fundamentals.eps ?? 0).toFixed(2)}` : '—'} />
-                    <Stat label="ROE" value={detail.fundamentals ? `${Number(detail.fundamentals.roe ?? 0).toFixed(1)}%` : '—'} />
-                    <Stat label="ROCE" value={detail.fundamentals ? `${Number(detail.fundamentals.roce ?? 0).toFixed(1)}%` : '—'} />
-                    <Stat label="Dividend yield" value={detail.fundamentals ? `${Number(detail.fundamentals.dividendYield ?? 0).toFixed(2)}%` : '—'} />
-                    <Stat label="Debt / Equity" value={detail.fundamentals?.debtToEquity != null ? Number(detail.fundamentals.debtToEquity).toFixed(2) : '—'} />
-                    <Stat label="Book value" value={detail.fundamentals ? `₹${Number(detail.fundamentals.bookValue ?? 0).toFixed(1)}` : '—'} />
-                    <Stat label="Face value" value={detail.fundamentals ? `₹${detail.fundamentals.faceValue}` : '—'} />
-                    <Stat label="Beta" value={company?.beta != null ? Number(company.beta).toFixed(2) : '—'} />
-                    <Stat label="Sector P/E" value={detail.fundamentals ? `${Number(detail.fundamentals.sectorPe ?? 0).toFixed(1)}` : '—'} />
-                  </div>
-                  {/* market depth */}
-                  <h3 className="mb-3 mt-6 text-sm font-bold">Market Depth (5 levels)</h3>
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[480px] text-xs">
-                      <thead>
-                        <tr className="text-muted-foreground">
-                          <th className="py-1.5 text-left font-medium">Orders</th>
-                          <th className="py-1.5 text-right font-medium">Qty</th>
-                          <th className="py-1.5 text-right font-medium">Buy price</th>
-                          <th className="py-1.5 text-right font-medium">Sell price</th>
-                          <th className="py-1.5 text-right font-medium">Qty</th>
-                          <th className="py-1.5 text-right font-medium">Orders</th>
-                        </tr>
-                      </thead>
-                      <tbody className="num">
-                        {detail.depth.buy.map((b, i) => {
-                          const s = detail.depth.sell[i]
-                          return (
-                            <tr key={i} className="border-t border-border/60">
-                              <td className="py-1.5 text-left text-muted-foreground">{b.orders}</td>
-                              <td className="py-1.5 text-right text-muted-foreground">{b.qty.toLocaleString('en-IN')}</td>
-                              <td className="py-1.5 text-right font-bold text-up">{b.price.toFixed(2)}</td>
-                              <td className="py-1.5 text-right font-bold text-down">{s?.price.toFixed(2)}</td>
-                              <td className="py-1.5 text-right text-muted-foreground">{s?.qty.toLocaleString('en-IN')}</td>
-                              <td className="py-1.5 text-right text-muted-foreground">{s?.orders}</td>
-                            </tr>
-                          )
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </CardContent></Card>
-              </TabsContent>
-
-              {/* ---- Company ---- */}
-              <TabsContent value="company" className="mt-3">
-                <Card><CardContent className="p-5">
-                  <h3 className="text-base font-bold">{meta?.name}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                    {meta?.name} is a leading {meta?.industry?.toLowerCase()} company in India, operating in the {meta?.sector} sector.
-                    {meta?.isNifty50 ? ' It is a constituent of the NIFTY 50 index.' : ' It trades on the National Stock Exchange (NSE).'}
-                    {meta ? ` With a market capitalisation of ₹${formatINR(meta.mcapCr * 1e7, { decimals: 0 })}, it is classified as a ${meta.mcapClass.toLowerCase()}-cap stock.` : ''}
-                    {' '}Promoters hold {meta?.promoterPct?.toFixed(1) ?? '—'}%, foreign institutional investors hold {meta?.fiiPct?.toFixed(1) ?? '—'}% and domestic institutions hold {meta?.diiPct?.toFixed(1) ?? '—'}% of the shares.
-                  </p>
-                  <div className="mt-5 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
-                    <Stat label="Sector" value={meta?.sector ?? '—'} />
-                    <Stat label="Industry" value={meta?.industry ?? '—'} />
-                    <Stat label="Exchange" value="NSE · BSE" />
-                    <Stat label="Currency" value="INR (₹)" />
-                  </div>
-                </CardContent></Card>
-              </TabsContent>
-
-              {/* ---- Financials ---- */}
-              <TabsContent value="financials" className="mt-3">
-                {detail.financials && (
-                  <div className="space-y-4">
-                    <Card><CardContent className="p-5">
-                      <h3 className="mb-4 text-sm font-bold">Annual Results (₹ crore)</h3>
-                      <div className="overflow-x-auto">
-                        <table className="w-full min-w-[560px] text-xs">
-                          <thead><tr className="border-b border-border text-muted-foreground">
-                            <th className="py-2 text-left font-medium">Year</th>
-                            <th className="py-2 text-right font-medium">Revenue</th>
-                            <th className="py-2 text-right font-medium">Net profit</th>
-                            <th className="py-2 text-right font-medium">OPM</th>
-                            <th className="py-2 text-right font-medium">EPS</th>
-                            <th className="py-2 text-right font-medium">ROE</th>
-                          </tr></thead>
-                          <tbody className="num">
-                            {detail.financials.annual.map(a => (
-                              <tr key={a.year} className="row-hover border-b border-border/60">
-                                <td className="py-2 text-left font-semibold">{a.year}</td>
-                                <td className="py-2 text-right">{a.revenue.toLocaleString('en-IN')}</td>
-                                <td className="py-2 text-right">{a.pat.toLocaleString('en-IN')}</td>
-                                <td className="py-2 text-right">{a.opm}%</td>
-                                <td className="py-2 text-right">₹{a.eps.toFixed(2)}</td>
-                                <td className="py-2 text-right">{a.roe}%</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </CardContent></Card>
-                    <Card><CardContent className="p-5">
-                      <h3 className="mb-4 text-sm font-bold">Quarterly Results (₹ crore)</h3>
-                      <div className="overflow-x-auto">
-                        <table className="w-full min-w-[500px] text-xs">
-                          <thead><tr className="border-b border-border text-muted-foreground">
-                            <th className="py-2 text-left font-medium">Quarter</th>
-                            <th className="py-2 text-right font-medium">Revenue</th>
-                            <th className="py-2 text-right font-medium">Net profit</th>
-                            <th className="py-2 text-right font-medium">YoY growth</th>
-                            <th className="py-2 text-right font-medium">Margin</th>
-                          </tr></thead>
-                          <tbody className="num">
-                            {detail.financials.quarters.map(a => (
-                              <tr key={a.quarter} className="row-hover border-b border-border/60">
-                                <td className="py-2 text-left font-semibold">{a.quarter}</td>
-                                <td className="py-2 text-right">{a.revenue.toLocaleString('en-IN')}</td>
-                                <td className="py-2 text-right">{a.pat.toLocaleString('en-IN')}</td>
-                                <td className={cn('py-2 text-right font-semibold', a.growthYoy >= 0 ? 'text-up' : 'text-down')}>{a.growthYoy >= 0 ? '+' : ''}{a.growthYoy}%</td>
-                                <td className="py-2 text-right">{a.margin}%</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </CardContent></Card>
-                    <div className="grid gap-4 md:grid-cols-2">
-                      <Card><CardContent className="p-5">
-                        <h3 className="mb-4 text-sm font-bold">Balance Sheet (₹ crore)</h3>
-                        <div className="overflow-x-auto">
-                          <table className="w-full min-w-[380px] text-xs">
-                            <thead><tr className="border-b border-border text-muted-foreground">
-                              <th className="py-2 text-left font-medium">Year</th>
-                              <th className="py-2 text-right font-medium">Equity</th>
-                              <th className="py-2 text-right font-medium">Borrowings</th>
-                              <th className="py-2 text-right font-medium">Assets</th>
-                            </tr></thead>
-                            <tbody className="num">
-                              {detail.financials.balanceSheet.map(b => (
-                                <tr key={b.year} className="row-hover border-b border-border/60">
-                                  <td className="py-2 text-left font-semibold">{b.year}</td>
-                                  <td className="py-2 text-right">{b.equity.toLocaleString('en-IN')}</td>
-                                  <td className="py-2 text-right">{b.borrowings.toLocaleString('en-IN')}</td>
-                                  <td className="py-2 text-right">{b.assets.toLocaleString('en-IN')}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
+              {/* ---- EQUITY FUNDAMENTALS & PROFILE ---- */}
+              {!isIndex && !isEtf && (
+                <TabsContent value="overview" className="mt-3 space-y-4">
+                  {detail.fundamentals && (
+                    <Card className="gap-0 py-0">
+                      <CardContent className="p-4 sm:p-5">
+                        <h3 className="mb-3 text-sm font-bold">Valuation & Ratios</h3>
+                        <div className="grid grid-cols-2 gap-4 text-xs sm:grid-cols-3 lg:grid-cols-4">
+                          {detail.fundamentals.marketCapCr != null && (
+                            <Stat label="Market cap" value={compactBig(detail.fundamentals.marketCapCr * 1e7, !isINR)} />
+                          )}
+                          {detail.fundamentals.pe != null && (
+                            <Stat label="P/E (TTM)" value={detail.fundamentals.pe.toFixed(2)} />
+                          )}
+                          {detail.fundamentals.pb != null && (
+                            <Stat label="P/B ratio" value={detail.fundamentals.pb.toFixed(2)} />
+                          )}
+                          {detail.fundamentals.eps != null && (
+                            <Stat label="EPS (TTM)" value={formatVal(detail.fundamentals.eps)} />
+                          )}
+                          {detail.fundamentals.bookValue != null && (
+                            <Stat label="Book value" value={formatVal(detail.fundamentals.bookValue)} />
+                          )}
+                          {detail.fundamentals.roe != null && (
+                            <Stat label="ROE" value={`${detail.fundamentals.roe.toFixed(1)}%`} />
+                          )}
+                          {detail.fundamentals.roa != null && (
+                            <Stat label="ROA" value={`${detail.fundamentals.roa.toFixed(1)}%`} />
+                          )}
+                          {detail.fundamentals.debtToEquity != null && (
+                            <Stat label="Debt / Equity" value={`${detail.fundamentals.debtToEquity.toFixed(2)}x`} />
+                          )}
+                          {detail.fundamentals.dividendYield != null && detail.fundamentals.dividendYield > 0 && (
+                            <Stat label="Dividend yield" value={`${detail.fundamentals.dividendYield.toFixed(2)}%`} />
+                          )}
+                          {detail.fundamentals.profitMarginPct != null && (
+                            <Stat label="Profit margin" value={`${detail.fundamentals.profitMarginPct.toFixed(1)}%`} />
+                          )}
+                          {detail.fundamentals.ebitdaMarginPct != null && (
+                            <Stat label="EBITDA margin" value={`${detail.fundamentals.ebitdaMarginPct.toFixed(1)}%`} />
+                          )}
+                          {detail.fundamentals.beta != null && (
+                            <Stat label="Beta" value={detail.fundamentals.beta.toFixed(2)} />
+                          )}
                         </div>
-                      </CardContent></Card>
-                      <Card><CardContent className="p-5">
-                        <h3 className="mb-4 text-sm font-bold">Cash Flow (₹ crore)</h3>
-                        <div className="overflow-x-auto">
-                          <table className="w-full min-w-[380px] text-xs">
-                            <thead><tr className="border-b border-border text-muted-foreground">
-                              <th className="py-2 text-left font-medium">Year</th>
-                              <th className="py-2 text-right font-medium">CFO</th>
-                              <th className="py-2 text-right font-medium">Capex</th>
-                              <th className="py-2 text-right font-medium">Free CF</th>
-                            </tr></thead>
-                            <tbody className="num">
-                              {detail.financials.cashFlow.map(c => (
-                                <tr key={c.year} className="row-hover border-b border-border/60">
-                                  <td className="py-2 text-left font-semibold">{c.year}</td>
-                                  <td className="py-2 text-right">{c.cfo.toLocaleString('en-IN')}</td>
-                                  <td className="py-2 text-right">{c.capex.toLocaleString('en-IN')}</td>
-                                  <td className={cn('py-2 text-right font-semibold', c.fcf >= 0 ? 'text-up' : 'text-down')}>{c.fcf.toLocaleString('en-IN')}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </CardContent></Card>
-                    </div>
-                  </div>
-                )}
-              </TabsContent>
-
-              {/* ---- Shareholding ---- */}
-              <TabsContent value="shareholding" className="mt-3">
-                <Card><CardContent className="p-5">
-                  <h3 className="mb-4 text-sm font-bold">Shareholding Pattern (%)</h3>
-                  <div className="space-y-3">
-                    {detail.shareholding.map(s => (
-                      <div key={s.quarter} className="flex items-center gap-3">
-                        <span className="w-20 shrink-0 text-xs font-medium">{s.quarter}</span>
-                        <div className="flex h-6 flex-1 overflow-hidden rounded-md">
-                          <div className="flex items-center justify-center bg-primary/70 text-[9px] font-bold text-white" style={{ width: `${s.promoters}%` }}>{s.promoters > 9 ? `P ${s.promoters}` : ''}</div>
-                          <div className="flex items-center justify-center bg-sky-500/70 text-[9px] font-bold text-white" style={{ width: `${s.fii}%` }}>{s.fii > 9 ? `FII ${s.fii}` : ''}</div>
-                          <div className="flex items-center justify-center bg-amber-500/70 text-[9px] font-bold text-white" style={{ width: `${s.dii}%` }}>{s.dii > 9 ? `DII ${s.dii}` : ''}</div>
-                          <div className="flex items-center justify-center bg-muted text-[9px] font-semibold text-muted-foreground" style={{ width: `${s.public_}%` }}>{s.public_ > 12 ? `Public ${s.public_}` : ''}</div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="mt-4 flex flex-wrap gap-4 border-t border-border pt-4 text-xs">
-                    <LegendSwatch cls="bg-primary/70" label={`Promoters ${detail.shareholding[0]?.promoters ?? 0}%`} />
-                    <LegendSwatch cls="bg-sky-500/70" label={`FII ${detail.shareholding[0]?.fii ?? 0}%`} />
-                    <LegendSwatch cls="bg-amber-500/70" label={`DII ${detail.shareholding[0]?.dii ?? 0}%`} />
-                    <LegendSwatch cls="bg-muted" label={`Public ${detail.shareholding[0]?.public_ ?? 0}%`} />
-                  </div>
-                  {(detail.shareholding[0]?.pledge ?? 0) > 0 && (
-                    <p className="mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-accent">⚠ {detail.shareholding[0].pledge}% of promoter holding is pledged.</p>
+                      </CardContent>
+                    </Card>
                   )}
-                </CardContent></Card>
-              </TabsContent>
 
-              {/* ---- Peers ---- */}
-              <TabsContent value="peers" className="mt-3">
-                <Card><CardContent className="p-5">
-                  <h3 className="mb-4 text-sm font-bold">Peer Comparison · {meta?.sector}</h3>
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[520px] text-xs">
-                      <thead><tr className="border-b border-border text-muted-foreground">
-                        <th className="py-2 text-left font-medium">Company</th>
-                        <th className="py-2 text-right font-medium">LTP</th>
-                        <th className="py-2 text-right font-medium">Change</th>
-                        <th className="py-2 text-right font-medium">P/E</th>
-                        <th className="py-2 text-right font-medium">M-cap</th>
-                      </tr></thead>
-                      <tbody className="num">
-                        <tr className="row-hover cursor-pointer border-b-2 border-primary/40 bg-primary/5" onClick={() => navigate(`/stock/${encodeURIComponent(symbol)}`)}>
-                          <td className="py-2.5 text-left font-bold text-primary">{prettySymbol(symbol)} (this)</td>
-                          <td className="py-2.5 text-right font-bold">{fmt(q?.ltp)}</td>
-                          <td className="py-2.5 text-right"><Pill change={q?.change ?? null} changePct={q?.changePct ?? 0} /></td>
-                          <td className="py-2.5 text-right">{detail.fundamentals?.pe?.toFixed(1)}</td>
-                          <td className="py-2.5 text-right">{compactBig((meta?.mcapCr ?? 0) * 1e7)}</td>
-                        </tr>
-                        {detail.peers.map(p => (
-                          <tr key={p.symbol} className="row-hover cursor-pointer border-b border-border/60" onClick={() => navigate(`/stock/${encodeURIComponent(p.symbol)}`)}>
-                            <td className="py-2.5 text-left font-semibold">{prettySymbol(p.symbol)}</td>
-                            <td className="py-2.5 text-right">{fmt(p.ltp)}</td>
-                            <td className="py-2.5 text-right"><Pill change={null} changePct={p.changePct} /></td>
-                            <td className="py-2.5 text-right">{p.pe.toFixed(1)}</td>
-                            <td className="py-2.5 text-right">{compactBig(p.mcapCr * 1e7)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </CardContent></Card>
-              </TabsContent>
+                  {/* Real Analyst Consensus & Shareholding side-by-side */}
+                  {(detail.analystTrend || detail.shareholding) && (
+                    <div className="grid gap-4 md:grid-cols-2">
+                      {detail.analystTrend && <AnalystConsensusCard trend={detail.analystTrend} target={detail.targetMeanPrice} current={ltpNum} formatVal={formatVal} />}
+                      {detail.shareholding && <ShareholdingCard sh={detail.shareholding} />}
+                    </div>
+                  )}
 
-              {/* ---- Analysts ---- */}
-              <TabsContent value="analysts" className="mt-3">
-                {detail.analysts && (
-                  <div className="grid gap-4 md:grid-cols-[1fr_280px]">
-                    <Card><CardContent className="p-5">
-                      <h3 className="mb-4 text-sm font-bold">Analyst Recommendations</h3>
-                      <div className="space-y-2">
-                        {detail.analysts.ratings.map(r => (
-                          <div key={r.firm} className="flex items-center justify-between rounded-lg border border-border px-3 py-2.5 text-sm">
-                            <span className="font-medium">{r.firm}</span>
-                            <span className={cn('rounded-md px-2 py-0.5 text-[11px] font-bold',
-                              r.rating === 'BUY' || r.rating === 'ACCUMULATE' ? 'bg-up/10 text-up' : r.rating === 'HOLD' ? 'bg-amber-500/10 text-amber-accent' : 'bg-down/10 text-down')}>
-                              {r.rating}
-                            </span>
-                            <span className="num text-xs">TP ₹{r.target.toLocaleString('en-IN')}</span>
-                            <span className={cn('num text-xs font-semibold', r.upsidePct >= 0 ? 'text-up' : 'text-down')}>{r.upsidePct >= 0 ? '+' : ''}{r.upsidePct}%</span>
+                  {/* Real Business Profile */}
+                  {detail.profile?.description && (
+                    <Card className="gap-0 py-0">
+                      <CardContent className="p-4 sm:p-5">
+                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                          <h3 className="text-sm font-bold">About {displayName}</h3>
+                          <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                            {detail.profile.employees && (
+                              <span>{detail.profile.employees.toLocaleString('en-IN')} employees</span>
+                            )}
+                            {detail.profile.website && (
+                              <a
+                                href={detail.profile.website}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 font-semibold text-[#007556] hover:underline dark:text-primary"
+                              >
+                                Website <ExternalLink className="h-3 w-3" />
+                              </a>
+                            )}
                           </div>
-                        ))}
-                      </div>
-                    </CardContent></Card>
-                    <Card><CardContent className="space-y-4 p-5">
-                      <div className="rounded-xl bg-primary/10 p-4 text-center">
-                        <p className="text-xs font-semibold text-primary">CONSENSUS</p>
-                        <p className="mt-1 font-[family-name:var(--font-display)] text-2xl font-extrabold text-primary">{detail.analysts.consensus}</p>
-                      </div>
-                      <Stat label="Average target" value={`₹${detail.analysts.avgTarget.toLocaleString('en-IN')}`} />
-                      <Stat label="High target" value={`₹${detail.analysts.highTarget.toLocaleString('en-IN')}`} />
-                      <Stat label="Low target" value={`₹${detail.analysts.lowTarget.toLocaleString('en-IN')}`} />
-                      <Stat label="Upside to avg" value={`${(((detail.analysts.avgTarget - (q?.ltp ?? 0)) / (q?.ltp ?? 1)) * 100).toFixed(1)}%`} />
-                    </CardContent></Card>
-                  </div>
-                )}
-              </TabsContent>
-
-              {/* ---- Actions & dividends ---- */}
-              <TabsContent value="actions" className="mt-3">
-                <div className="grid gap-4 md:grid-cols-2">
-                  <Card><CardContent className="p-5">
-                    <h3 className="mb-4 text-sm font-bold">Dividend History</h3>
-                    {detail.dividends.length === 0 ? (
-                      <p className="py-4 text-center text-xs text-muted-foreground">No dividends declared in the last 5 years.</p>
-                    ) : (
-                      <table className="w-full text-xs">
-                        <thead><tr className="border-b border-border text-muted-foreground">
-                          <th className="py-2 text-left font-medium">Date</th>
-                          <th className="py-2 text-left font-medium">Type</th>
-                          <th className="py-2 text-right font-medium">Amount</th>
-                        </tr></thead>
-                        <tbody className="num">
-                          {detail.dividends.map((d, i) => (
-                            <tr key={i} className="row-hover border-b border-border/60">
-                              <td className="py-2 text-left">{d.date}</td>
-                              <td className="py-2 text-left text-muted-foreground">{d.type}</td>
-                              <td className="py-2 text-right font-semibold">₹{d.amount.toFixed(2)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                  </CardContent></Card>
-                  <Card><CardContent className="p-5">
-                    <h3 className="mb-4 text-sm font-bold">Corporate Actions</h3>
-                    <div className="space-y-2">
-                      {detail.corporateActions.map((a, i) => (
-                        <div key={i} className="flex items-center justify-between rounded-lg border border-border px-3 py-2.5">
-                          <div>
-                            <p className="text-sm font-semibold">{a.action}</p>
-                            <p className="text-xs text-muted-foreground">{a.details}</p>
-                          </div>
-                          <span className="num shrink-0 text-xs text-muted-foreground">{a.date}</span>
                         </div>
-                      ))}
-                    </div>
-                  </CardContent></Card>
-                </div>
-              </TabsContent>
+                        <p className="text-sm leading-relaxed text-muted-foreground [text-wrap:pretty]">
+                          {detail.profile.description}
+                        </p>
+                      </CardContent>
+                    </Card>
+                  )}
+                </TabsContent>
+              )}
 
-              {/* ---- Technicals ---- */}
-              <TabsContent value="technicals" className="mt-3">
-                {detail.technicals && (
-                  <Card><CardContent className="p-5">
-                    <h3 className="mb-4 text-sm font-bold">Technical Indicators</h3>
-                    <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3 lg:grid-cols-4">
-                      <Stat label="Trend (20/50 SMA)" value={detail.technicals.trend} />
-                      <Stat label="Signal" value={detail.technicals.signal} />
-                      <Stat label="RSI (14)" value={`${detail.technicals.rsi} ${detail.technicals.rsi > 70 ? '(overbought)' : detail.technicals.rsi < 30 ? '(oversold)' : ''}`} />
-                      <Stat label="MACD (12,26,9)" value={detail.technicals.macd.toFixed(2)} />
-                      <Stat label="MACD signal" value={detail.technicals.macdSignal.toFixed(2)} />
-                      <Stat label="MACD histogram" value={detail.technicals.macdHist.toFixed(2)} />
-                      <Stat label="SMA 20" value={fmt(detail.technicals.sma20)} />
-                      <Stat label="SMA 50" value={fmt(detail.technicals.sma50)} />
-                      <Stat label="SMA 200" value={fmt(detail.technicals.sma200)} />
-                      <Stat label="VWAP (20D)" value={fmt(detail.technicals.vwap20)} />
-                      <Stat label="Avg volume (20D)" value={formatQty(detail.technicals.avgVolume)} />
-                    </div>
-                    <div className="mt-5 flex flex-wrap gap-2">
-                      <span className={cn('rounded-lg px-3 py-1.5 text-xs font-bold', detail.technicals.trend === 'UPTREND' ? 'bg-up/10 text-up' : detail.technicals.trend === 'DOWNTREND' ? 'bg-down/10 text-down' : 'bg-muted text-muted-foreground')}>
-                        {detail.technicals.trend}
-                      </span>
-                      <span className={cn('rounded-lg px-3 py-1.5 text-xs font-bold', detail.technicals.signal === 'BUY' ? 'bg-up/10 text-up' : detail.technicals.signal === 'SELL' ? 'bg-down/10 text-down' : 'bg-amber-500/10 text-amber-accent')}>
-                        {detail.technicals.signal}
-                      </span>
-                    </div>
-                  </CardContent></Card>
-                )}
-              </TabsContent>
+              {/* ---- ETF OVERVIEW ---- */}
+              {isEtf && detail.etf && (
+                <TabsContent value="overview" className="mt-3">
+                  <Card className="gap-0 py-0">
+                    <CardContent className="p-4 sm:p-5">
+                      <h3 className="mb-3 text-sm font-bold">Fund Profile</h3>
+                      <div className="grid grid-cols-2 gap-4 text-xs sm:grid-cols-4">
+                        <Stat label="Category" value={detail.etf.category} />
+                        <Stat label="Benchmark" value={detail.etf.tracks} />
+                        <Stat label="AUM" value={compactBig(detail.etf.aumCr * 1e7)} />
+                        <Stat label="Expense ratio" value={`${detail.etf.expenseRatio}%`} />
+                      </div>
+                    </CardContent>
+                  </Card>
+                </TabsContent>
+              )}
 
-              {/* ---- News ---- */}
-              <TabsContent value="news" className="mt-3">
-                <Card><CardContent className="p-5">
-                  <h3 className="mb-4 text-sm font-bold">Latest News</h3>
-                  <div className="space-y-3">
-                    {detail.news.map(n => (
-                      <div key={n.id} className="rounded-xl border border-border p-3.5">
-                        <div className="flex items-start justify-between gap-3">
-                          <p className="text-sm font-semibold leading-snug">{n.headline}</p>
-                          <span className={cn('shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold', n.sentiment === 'POSITIVE' ? 'bg-up/10 text-up' : n.sentiment === 'NEGATIVE' ? 'bg-down/10 text-down' : 'bg-muted text-muted-foreground')}>
-                            {n.sentiment}
+              {/* ---- REAL FINANCIAL STATEMENTS ---- */}
+              {detail.financials && (
+                <TabsContent value="financials" className="mt-3">
+                  <Card className="gap-0 py-0">
+                    <CardContent className="p-4 sm:p-5">
+                      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-bold">Revenue & Net Profit ({detail.financials.currency} Cr)</h3>
+                          <p className="text-xs text-muted-foreground">Reported income statement history</p>
+                        </div>
+                        <div className="inline-flex rounded-lg bg-muted/70 p-1">
+                          {(['quarters', 'annual'] as const).map(mode => (
+                            <button
+                              key={mode}
+                              onClick={() => setFinView(mode)}
+                              className={cn(
+                                'rounded-md px-3 py-1 text-xs font-semibold capitalize transition-colors',
+                                finView === mode ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                              )}
+                            >
+                              {mode}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {(() => {
+                        const rows =
+                          finView === 'quarters'
+                            ? detail.financials!.quarters.length > 0
+                              ? detail.financials!.quarters
+                              : detail.financials!.annual
+                            : detail.financials!.annual.length > 0
+                              ? detail.financials!.annual
+                              : detail.financials!.quarters
+                        const maxRev = Math.max(1, ...rows.map(r => r.revenueCr))
+                        return (
+                          <div className="space-y-4">
+                            {/* Clean visual bar comparison */}
+                            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5">
+                              {rows.map(r => {
+                                const revPct = Math.max(8, (r.revenueCr / maxRev) * 100)
+                                const patPct =
+                                  r.netIncomeCr != null && r.netIncomeCr > 0
+                                    ? Math.max(4, (r.netIncomeCr / maxRev) * 100)
+                                    : 0
+                                return (
+                                  <div key={r.period} className="rounded-xl border border-border/80 bg-muted/20 p-3">
+                                    <div className="flex h-24 items-end gap-1.5">
+                                      <div className="flex flex-1 flex-col items-center justify-end h-full">
+                                        <div className="w-full rounded-t bg-slate-500/75 dark:bg-slate-400/75" style={{ height: `${revPct}%` }} />
+                                      </div>
+                                      {patPct > 0 && (
+                                        <div className="flex flex-1 flex-col items-center justify-end h-full">
+                                          <div className="w-full rounded-t bg-primary" style={{ height: `${patPct}%` }} />
+                                        </div>
+                                      )}
+                                    </div>
+                                    <p className="mt-2 text-xs font-bold">{r.period}</p>
+                                    <p className="num text-xs text-muted-foreground">Rev: {r.revenueCr.toLocaleString('en-IN')}</p>
+                                    {r.netIncomeCr != null && (
+                                      <p className={cn('num text-xs font-semibold', r.netIncomeCr >= 0 ? 'text-up' : 'text-down')}>
+                                        PAT: {r.netIncomeCr.toLocaleString('en-IN')}
+                                      </p>
+                                    )}
+                                  </div>
+                                )
+                              })}
+                            </div>
+
+                            <div className="overflow-x-auto">
+                              <table className="w-full min-w-[440px] text-xs">
+                                <thead>
+                                  <tr className="border-b border-border text-muted-foreground">
+                                    <th className="py-2 text-left font-medium">Period</th>
+                                    <th className="py-2 text-right font-medium">Revenue (Cr)</th>
+                                    <th className="py-2 text-right font-medium">Net profit (Cr)</th>
+                                    <th className="py-2 text-right font-medium">Net margin</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="num">
+                                  {rows.map(r => (
+                                    <tr key={r.period} className="row-hover border-b border-border/60 last:border-0">
+                                      <td className="py-2 text-left font-semibold">{r.period}</td>
+                                      <td className="py-2 text-right">{r.revenueCr.toLocaleString('en-IN')}</td>
+                                      <td className={cn('py-2 text-right font-semibold', r.netIncomeCr != null && r.netIncomeCr < 0 ? 'text-down' : '')}>
+                                        {r.netIncomeCr != null ? r.netIncomeCr.toLocaleString('en-IN') : '—'}
+                                      </td>
+                                      <td className="py-2 text-right">{r.marginPct != null ? `${r.marginPct.toFixed(1)}%` : '—'}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        )
+                      })()}
+                    </CardContent>
+                  </Card>
+                </TabsContent>
+              )}
+
+              {/* ---- INDEX CONSTITUENTS ---- */}
+              {isIndex && detail.constituents.length > 0 && (
+                <TabsContent value="constituents" className="mt-3">
+                  <Card className="gap-0 py-0">
+                    <CardContent className="p-4 sm:p-5">
+                      <h3 className="mb-3 text-sm font-bold">Key Index Constituents</h3>
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[480px] text-xs">
+                          <thead>
+                            <tr className="border-b border-border text-muted-foreground">
+                              <th className="py-2 text-left font-medium">Stock</th>
+                              <th className="py-2 text-right font-medium">LTP</th>
+                              <th className="py-2 text-right font-medium">Change</th>
+                              <th className="py-2 text-right font-medium">M-cap</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {detail.constituents.map(c => (
+                              <tr
+                                key={c.symbol}
+                                onClick={() => navigate(`/stock/${encodeURIComponent(c.symbol)}?tf=${timeframe}`)}
+                                className="row-hover group cursor-pointer border-b border-border/60 last:border-0"
+                              >
+                                <td className="py-2.5 pr-2">
+                                  <div className="flex items-center gap-2.5">
+                                    <CompanyLogo symbol={c.symbol} name={c.name} size={26} />
+                                    <div className="min-w-0">
+                                      <p className="font-semibold group-hover:text-foreground">{prettySymbol(c.symbol)}</p>
+                                      <p className="truncate text-xs text-muted-foreground">{c.name}</p>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="num py-2.5 text-right font-semibold">₹{formatINR(c.ltp)}</td>
+                                <td className="py-2.5 text-right"><Pill change={null} changePct={c.changePct} /></td>
+                                <td className="num py-2.5 text-right text-muted-foreground">{compactBig(c.mcapCr * 1e7)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </TabsContent>
+              )}
+
+              {/* ---- REAL TECHNICALS ---- */}
+              {detail.technicals && (
+                <TabsContent value="technicals" className="mt-3">
+                  <Card className="gap-0 py-0">
+                    <CardContent className="space-y-4 p-4 sm:p-5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-bold">Technical Summary (1D Series)</h3>
+                          <p className="text-xs text-muted-foreground">Computed directly from 1-year daily OHLCV candles</p>
+                        </div>
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className={cn(
+                            'rounded-lg px-2.5 py-1 font-semibold',
+                            detail.technicals.trend === 'Bullish'
+                              ? 'bg-up/12 text-up'
+                              : detail.technicals.trend === 'Bearish'
+                                ? 'bg-down/12 text-down'
+                                : 'bg-muted text-foreground'
+                          )}>
+                            Trend: {detail.technicals.trend}
+                          </span>
+                          <span className="rounded-lg border border-border bg-muted/50 px-2.5 py-1 font-semibold">
+                            {detail.technicals.signal}
                           </span>
                         </div>
-                        <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{n.summary}</p>
-                        <p className="mt-2 text-[11px] text-muted-foreground">{n.source} · {timeAgo(n.publishedAt)}</p>
                       </div>
-                    ))}
-                  </div>
-                </CardContent></Card>
+
+                      {detail.technicals.rsi != null && (
+                        <RsiMeter rsi={detail.technicals.rsi} />
+                      )}
+
+                      <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3">
+                        {detail.technicals.sma20 != null && (
+                          <SmaStat label="SMA 20" value={formatVal(detail.technicals.sma20)} above={ltpNum != null && ltpNum >= detail.technicals.sma20} />
+                        )}
+                        {detail.technicals.sma50 != null && (
+                          <SmaStat label="SMA 50" value={formatVal(detail.technicals.sma50)} above={ltpNum != null && ltpNum >= detail.technicals.sma50} />
+                        )}
+                        {detail.technicals.sma200 != null && (
+                          <SmaStat label="SMA 200" value={formatVal(detail.technicals.sma200)} above={ltpNum != null && ltpNum >= detail.technicals.sma200} />
+                        )}
+                        {detail.technicals.macd != null && (
+                          <Stat label="MACD (12,26)" value={String(detail.technicals.macd)} />
+                        )}
+                        {detail.technicals.macdSignal != null && (
+                          <Stat label="MACD Signal (9)" value={String(detail.technicals.macdSignal)} />
+                        )}
+                        {detail.technicals.avgVolume != null && (
+                          <Stat label="20D Avg Volume" value={formatQty(detail.technicals.avgVolume)} />
+                        )}
+                        {detail.technicals.vwap20 != null && (
+                          <Stat label="20D VWAP" value={formatVal(detail.technicals.vwap20)} />
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                </TabsContent>
+              )}
+
+              {/* ---- LIVE PEERS ---- */}
+              {!isIndex && detail.peers.length > 0 && (
+                <TabsContent value="peers" className="mt-3">
+                  <Card className="gap-0 py-0">
+                    <CardContent className="p-4 sm:p-5">
+                      <h3 className="mb-3 text-sm font-bold">Sector Peers ({meta?.sector})</h3>
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[480px] text-xs">
+                          <thead>
+                            <tr className="border-b border-border text-muted-foreground">
+                              <th className="py-2 text-left font-medium">Company</th>
+                              <th className="py-2 text-right font-medium">LTP</th>
+                              <th className="py-2 text-right font-medium">Change</th>
+                              <th className="py-2 text-right font-medium">P/E</th>
+                              <th className="py-2 text-right font-medium">M-cap</th>
+                            </tr>
+                          </thead>
+                          <tbody className="num">
+                            {detail.peers.map(p => (
+                              <tr key={p.symbol} className="row-hover group cursor-pointer border-b border-border/60 last:border-0" onClick={() => navigate(`/stock/${encodeURIComponent(p.symbol)}?tf=${timeframe}`)}>
+                                <td className="py-2.5 text-left font-sans">
+                                  <div className="flex items-center gap-2.5">
+                                    <CompanyLogo symbol={p.symbol} name={p.name} size={26} />
+                                    <div className="min-w-0">
+                                      <p className="font-semibold">{prettySymbol(p.symbol)}</p>
+                                      <p className="truncate text-xs text-muted-foreground">{p.name}</p>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="py-2.5 text-right font-semibold">{formatSymbolMoney(p.symbol, p.ltp)}</td>
+                                <td className="py-2.5 text-right"><Pill change={null} changePct={p.changePct} /></td>
+                                <td className="py-2.5 text-right">{p.pe.toFixed(1)}</td>
+                                <td className="py-2.5 text-right text-muted-foreground">
+                                  <span className="inline-flex items-center gap-1">
+                                    {compactBig(p.mcapCr * 1e7, !isINR)}
+                                    <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/50 group-hover:text-foreground" />
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </TabsContent>
+              )}
+
+              {/* ---- NEWS ---- */}
+              <TabsContent value="news" className="mt-3">
+                <Card className="gap-0 py-0">
+                  <CardContent className="p-4 sm:p-5">
+                    <h3 className="mb-3 text-sm font-bold">Latest News</h3>
+                    {detail.news.length === 0 ? (
+                      <p className="py-4 text-xs text-muted-foreground">No recent news articles matched {displayName}.</p>
+                    ) : (
+                      <div className="divide-y divide-border">
+                        {detail.news.map(n => (
+                          <div key={n.id} className="py-3 first:pt-0 last:pb-0">
+                            <p className="text-sm font-semibold leading-snug">{n.headline}</p>
+                            <p className="mt-1 text-xs text-muted-foreground">{n.source} · {timeAgo(n.publishedAt)}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
               </TabsContent>
             </Tabs>
           )}
-
-          {/* index/ETF description */}
-          {(isIndex || isEtf) && detail && (
-            <Card><CardContent className="p-5">
-              <h3 className="text-sm font-bold">About {q?.name ?? prettySymbol(symbol)}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                {isIndex
-                  ? `${q?.name} is a benchmark index tracked in real time by the TradeSim market engine, along with sectoral and global indices. Open the Option Chain to trade its derivatives in the simulator.`
-                  : `This ETF tracks ${detail.company ? 'the underlying index' : 'its benchmark'} and can be traded in the simulator like any stock.`}
-              </p>
-            </CardContent></Card>
-          )}
         </div>
 
-        {/* ============ Right: order panel ============ */}
-        <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
-          {!isIndex && <OrderPanel symbol={symbol} />}
-          {isIndex && (
-            <Card><CardContent className="p-5 text-center">
-              <h3 className="font-bold">Trade {prettySymbol(symbol)} derivatives</h3>
-              <p className="mt-2 text-xs text-muted-foreground">Index options & futures with live greeks, OI and max pain.</p>
-              <button
-                onClick={() => navigate(`/option-chain?symbol=${encodeURIComponent(symbol)}`)}
-                className="gradient-primary mt-4 h-10 w-full rounded-xl text-sm font-bold text-white"
-              >
-                Open Option Chain
-              </button>
-            </CardContent></Card>
+        {/* ============ Right: Order Ticket & Session Snapshot ============ */}
+        <div ref={orderPanelRef} className="space-y-4 lg:sticky lg:top-20 lg:self-start">
+          {!isIndex && <OrderPanel symbol={symbol} requestedSide={requestedSide} />}
+
+          {sessionStats.length > 0 && (
+            <Card className="gap-0 py-0">
+              <CardContent className="p-4">
+                <h3 className="mb-3 text-xs font-semibold text-muted-foreground">
+                  {isIndex ? 'Session Snapshot' : 'Trading Snapshot'}
+                </h3>
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  {sessionStats.map(item => (
+                    <Stat key={item.label} label={item.label} value={item.value} />
+                  ))}
+                </div>
+                {!isIndex && isINR && (
+                  <button
+                    onClick={() => navigate(`/option-chain?symbol=${encodeURIComponent(symbol)}`)}
+                    className="mt-4 flex w-full items-center justify-between rounded-xl border border-border bg-muted/50 px-3 py-2 text-xs font-semibold transition-colors hover:bg-muted"
+                  >
+                    <span className="inline-flex items-center gap-2"><Layers className="h-3.5 w-3.5 text-muted-foreground" /> Option chain</span>
+                    <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
+                  </button>
+                )}
+              </CardContent>
+            </Card>
           )}
-          {!isIndex && (
-            <Card><CardContent className="p-4 text-center">
-              <button
-                onClick={() => navigate(`/option-chain?symbol=${encodeURIComponent(symbol)}`)}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-muted/60 py-2.5 text-sm font-semibold transition-colors hover:border-primary/40 hover:text-primary"
-              >
-                <Layers className="h-4 w-4" /> F&O · Option Chain
-              </button>
-            </CardContent></Card>
-          )}
-          <p className="px-1 text-center text-[10px] leading-relaxed text-muted-foreground">
-            Orders execute against live LTP with staleness checks. LIMIT/SL orders are watched tick-by-tick by the matching engine — fills stream in real time.
-          </p>
         </div>
       </div>
 
-      {detailLoading && <SkeletonBox className="h-40 rounded-2xl" />}
+      {detailLoading && !q && <SkeletonBox className="h-40 rounded-2xl" />}
     </div>
   )
 }
 
-function Stat({ label, value }: { label: string; value?: string | number | null }) {
+function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</p>
-      <p className="num mt-0.5 font-semibold">{value ?? '—'}</p>
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="num mt-0.5 font-semibold">{value}</p>
     </div>
   )
 }
 
-function LegendSwatch({ cls, label }: { cls: string; label: string }) {
+function SmaStat({ label, value, above }: { label: string; value: string; above: boolean }) {
   return (
-    <span className="flex items-center gap-1.5 text-muted-foreground">
-      <span className={cn('h-3 w-3 rounded', cls)} /> {label}
-    </span>
+    <div className="rounded-xl border border-border/80 bg-muted/25 p-3">
+      <div className="flex items-center justify-between gap-1">
+        <span className="text-xs text-muted-foreground">{label}</span>
+        <span className={cn('text-xs font-semibold', above ? 'text-up' : 'text-down')}>
+          {above ? '▲ Above' : '▼ Below'}
+        </span>
+      </div>
+      <p className="num mt-1 text-sm font-bold">{value}</p>
+    </div>
   )
 }
 
-function fmt(v: number | null | undefined): string {
-  if (v == null || !Number.isFinite(v)) return '—'
-  return `₹${formatINR(v)}`
+function RangeSliderBar({
+  label,
+  low,
+  high,
+  current,
+  formatVal,
+}: {
+  label: string
+  low: number
+  high: number
+  current: number
+  formatVal: (v: number) => string
+}) {
+  const span = high - low
+  const pct = span > 0 ? Math.max(0, Math.min(100, ((current - low) / span) * 100)) : 50
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between text-xs">
+        <span className="text-muted-foreground">{label}</span>
+        <div className="num flex items-center gap-3 font-medium">
+          <span>L: <b className="font-semibold text-foreground">{formatVal(low)}</b></span>
+          <span>H: <b className="font-semibold text-foreground">{formatVal(high)}</b></span>
+        </div>
+      </div>
+      <div className="relative h-2 w-full rounded-full bg-muted">
+        <div className="h-full rounded-full bg-primary/35" style={{ width: `${pct}%` }} />
+        <span
+          className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-card bg-primary shadow"
+          style={{ left: `${pct}%` }}
+        />
+      </div>
+    </div>
+  )
+}
+
+function RsiMeter({ rsi }: { rsi: number }) {
+  const clamped = Math.max(0, Math.min(100, rsi))
+  const label = rsi >= 70 ? 'Overbought' : rsi <= 30 ? 'Oversold' : 'Neutral'
+  return (
+    <div className="rounded-xl border border-border/80 bg-muted/25 p-3">
+      <div className="mb-2 flex items-center justify-between text-xs">
+        <span className="font-semibold">RSI (14)</span>
+        <span className="num font-bold">
+          {rsi.toFixed(1)} <span className="ml-1 font-medium text-muted-foreground">· {label}</span>
+        </span>
+      </div>
+      <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-gradient-to-r from-emerald-500/40 via-slate-300/60 to-rose-500/40 dark:via-slate-700/60">
+        <span
+          className="absolute top-1/2 h-3.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground"
+          style={{ left: `${clamped}%` }}
+        />
+      </div>
+      <div className="mt-1.5 flex justify-between text-xs text-muted-foreground">
+        <span>0 Oversold (30)</span>
+        <span>50</span>
+        <span>Overbought (70) 100</span>
+      </div>
+    </div>
+  )
+}
+
+function AnalystConsensusCard({
+  trend,
+  target,
+  current,
+  formatVal,
+}: {
+  trend: NonNullable<StockDetail['analystTrend']>
+  target: number | null
+  current: number | null
+  formatVal: (v: number) => string
+}) {
+  const buy = trend.strongBuy + trend.buy
+  const hold = trend.hold
+  const sell = trend.sell + trend.strongSell
+  const total = buy + hold + sell
+  if (total === 0) return null
+
+  const buyPct = (buy / total) * 100
+  const holdPct = (hold / total) * 100
+  const sellPct = (sell / total) * 100
+  const upside = target != null && current != null && current > 0 ? ((target - current) / current) * 100 : null
+
+  return (
+    <Card className="gap-0 py-0">
+      <CardContent className="p-4 sm:p-5">
+        <div className="mb-3 flex items-baseline justify-between gap-2">
+          <h3 className="text-sm font-bold">Analyst Consensus</h3>
+          <span className="text-xs text-muted-foreground">{total} analysts</span>
+        </div>
+        <div className="flex h-3 w-full overflow-hidden rounded-full bg-muted">
+          {buyPct > 0 && <div className="bg-primary" style={{ width: `${buyPct}%` }} />}
+          {holdPct > 0 && <div className="bg-amber-400" style={{ width: `${holdPct}%` }} />}
+          {sellPct > 0 && <div className="bg-rose-500" style={{ width: `${sellPct}%` }} />}
+        </div>
+        <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+          <div>
+            <p className="text-muted-foreground">Buy</p>
+            <p className="num font-bold text-up">{buyPct.toFixed(0)}% ({buy})</p>
+          </div>
+          <div>
+            <p className="text-muted-foreground">Hold</p>
+            <p className="num font-bold">{holdPct.toFixed(0)}% ({hold})</p>
+          </div>
+          <div>
+            <p className="text-muted-foreground">Sell</p>
+            <p className="num font-bold text-down">{sellPct.toFixed(0)}% ({sell})</p>
+          </div>
+        </div>
+        {target != null && (
+          <div className="mt-3 flex items-center justify-between border-t border-border pt-2.5 text-xs">
+            <span className="text-muted-foreground">Mean target price</span>
+            <span className="num font-bold">
+              {formatVal(target)}
+              {upside != null && (
+                <span className={cn('ml-1.5 font-semibold', upside >= 0 ? 'text-up' : 'text-down')}>
+                  ({upside >= 0 ? '+' : ''}{upside.toFixed(1)}%)
+                </span>
+              )}
+            </span>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+function ShareholdingCard({ sh }: { sh: NonNullable<StockDetail['shareholding']> }) {
+  return (
+    <Card className="gap-0 py-0">
+      <CardContent className="p-4 sm:p-5">
+        <div className="mb-3 flex items-baseline justify-between gap-2">
+          <h3 className="text-sm font-bold">Shareholding Breakdown</h3>
+          {sh.institutionsCount != null && (
+            <span className="text-xs text-muted-foreground">{sh.institutionsCount} institutions</span>
+          )}
+        </div>
+        <div className="flex h-3 w-full overflow-hidden rounded-full bg-muted">
+          {sh.promotersPct > 0 && <div className="bg-primary" style={{ width: `${sh.promotersPct}%` }} />}
+          {sh.institutionsPct > 0 && <div className="bg-sky-500" style={{ width: `${sh.institutionsPct}%` }} />}
+          {sh.publicPct > 0 && <div className="bg-slate-400 dark:bg-slate-600" style={{ width: `${sh.publicPct}%` }} />}
+        </div>
+        <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+          <div>
+            <p className="flex items-center gap-1.5 text-muted-foreground">
+              <span className="h-2 w-2 rounded-full bg-primary" /> Promoters
+            </p>
+            <p className="num mt-0.5 font-bold">{sh.promotersPct.toFixed(1)}%</p>
+          </div>
+          <div>
+            <p className="flex items-center gap-1.5 text-muted-foreground">
+              <span className="h-2 w-2 rounded-full bg-sky-500" /> Institutions
+            </p>
+            <p className="num mt-0.5 font-bold">{sh.institutionsPct.toFixed(1)}%</p>
+          </div>
+          <div>
+            <p className="flex items-center gap-1.5 text-muted-foreground">
+              <span className="h-2 w-2 rounded-full bg-slate-400" /> Public
+            </p>
+            <p className="num mt-0.5 font-bold">{sh.publicPct.toFixed(1)}%</p>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  )
 }

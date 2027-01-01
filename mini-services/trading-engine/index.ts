@@ -26,6 +26,11 @@ import { bindSessionLifecycle, runQueuedRecovery, expireDayOrders } from './src/
 import { startSnapshotWorker, startSnapshotCleanup } from './src/snapshot-worker'
 import { startBackfillScheduler, backfillSymbol, backfillAll, type BackfillResult } from './src/backfill'
 
+// Prevent third-party background rejections (e.g. smartapi public-ip lookup on sleep/wake) from crashing the engine
+process.on('unhandledRejection', err => {
+  console.warn('[engine] ignored unhandledRejection:', err instanceof Error ? err.message : String(err))
+})
+
 const PORT = Number(process.env.ENGINE_PORT ?? 3003)
 const INTERNAL_PORT = Number(process.env.ENGINE_INTERNAL_PORT ?? 3103)
 const INTERNAL_TOKEN = process.env.INTERNAL_API_TOKEN ?? 'dev-internal-token'
@@ -203,10 +208,10 @@ async function handleInternal(req: IncomingMessage, res: ServerResponse): Promis
         return json(res, 200, { ticks, quality: state.quality, lastTickAt: state.lastTickAt })
       }
 
-      // --- gainers / losers (computed from live universe quotes) -------------
+      // --- gainers / losers (computed from real live universe quotes) ---------
       if (path === '/internal/gainers-losers' && req.method === 'GET') {
         const ranked = Array.from(state.quotes.values())
-          .filter(t => !t.symbol.startsWith('^') && t.volume > 0)
+          .filter(t => !t.symbol.startsWith('^') && t.volume > 0 && !t.stale && !t.source?.startsWith('sim'))
           .sort((a, b) => b.changePct - a.changePct)
         return json(res, 200, {
           gainers: ranked.slice(0, 5).map(t => ({ symbol: t.symbol, ltp: t.ltp, changePct: t.changePct })),

@@ -11,6 +11,7 @@ import { PriceCell, ChangePill, StatusChip, SkeletonBox, EmptyState } from '../a
 import { prettySymbol, formatQty, formatSymbolMoney } from '@/lib/format'
 import { goStock } from '@/lib/hash-router'
 import { CompanyLogo } from '../company-logo'
+import { QuickTradeButtons } from '../quick-trade-buttons'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
@@ -174,7 +175,7 @@ export function WatchlistView() {
       ) : (
         <div className="glass overflow-hidden rounded-2xl">
           {/* header */}
-          <div className="hidden grid-cols-[28px_1.3fr_1fr_0.9fr_1.1fr_1.1fr_1fr_28px] gap-2 border-b border-border px-4 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground md:grid">
+          <div className="hidden grid-cols-[28px_1.3fr_1fr_0.9fr_1fr_1fr_0.9fr_76px_28px] gap-2 border-b border-border px-4 py-2.5 text-xs font-semibold text-muted-foreground md:grid">
             <span />
             <span>Symbol</span>
             <span className="text-right">LTP</span>
@@ -182,22 +183,23 @@ export function WatchlistView() {
             <span className="text-right">Day high</span>
             <span className="text-right">Day low</span>
             <span className="text-right">Volume</span>
+            <span className="text-right">Trade</span>
             <span />
           </div>
-          <Reorder.Group axis="y" values={items.map(i => i.symbol)} onReorder={persistOrder} className="divide-y divide-white/[0.04]">
+          <Reorder.Group axis="y" values={items.map(i => i.symbol)} onReorder={persistOrder} className="divide-y divide-border/60">
             {items.map(item => (
               <Reorder.Item
                 key={item.symbol}
                 value={item.symbol}
-                className="group grid cursor-grab grid-cols-[24px_1.4fr_1fr_auto_28px] items-center gap-2 px-3 py-2.5 transition-colors hover:bg-muted/60 active:cursor-grabbing md:grid-cols-[28px_1.3fr_1fr_0.9fr_1.1fr_1.1fr_1fr_28px] md:px-4"
-                whileDrag={{ scale: 1.01, boxShadow: '0 12px 30px rgba(0,0,0,0.5)', background: 'rgba(16,185,129,0.08)', zIndex: 5 }}
+                className="group grid cursor-grab grid-cols-[24px_1.3fr_auto_auto_auto_24px] items-center gap-2 px-3 py-2.5 transition-colors hover:bg-muted/60 active:cursor-grabbing md:grid-cols-[28px_1.3fr_1fr_0.9fr_1fr_1fr_0.9fr_76px_28px] md:px-4"
+                whileDrag={{ scale: 1.01, boxShadow: '0 12px 30px rgba(0,0,0,0.5)', background: 'rgba(0,208,156,0.08)', zIndex: 5 }}
               >
                 <GripVertical className="h-4 w-4 text-muted-foreground opacity-30 transition-opacity group-hover:opacity-80" />
                 <button onClick={() => goStock(item.symbol)} className="flex min-w-0 items-center gap-2.5 text-left">
                   <CompanyLogo symbol={item.symbol} name={item.name} size={30} />
                   <span className="min-w-0">
-                    <span className="block truncate text-sm font-semibold hover:text-primary">{prettySymbol(item.symbol)}</span>
-                    <span className="block truncate text-[11px] text-muted-foreground">{item.name}</span>
+                    <span className="block truncate text-sm font-semibold hover:text-foreground">{prettySymbol(item.symbol)}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{item.name}</span>
                   </span>
                 </button>
                 <div className="text-right text-sm font-semibold">
@@ -209,7 +211,8 @@ export function WatchlistView() {
                 <span className="num hidden text-right text-xs text-muted-foreground md:block">{item.dayHigh != null ? formatSymbolMoney(item.symbol, item.dayHigh) : '—'}</span>
                 <span className="num hidden text-right text-xs text-muted-foreground md:block">{item.dayLow != null ? formatSymbolMoney(item.symbol, item.dayLow) : '—'}</span>
                 <span className="num hidden text-right text-xs text-muted-foreground md:block">{item.volume != null ? formatQty(item.volume) : '—'}</span>
-                <button onClick={() => removeSymbol(item.symbol)} className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground opacity-0 transition hover:bg-down/15 hover:text-down group-hover:opacity-100" aria-label={`remove ${item.symbol}`}>
+                <QuickTradeButtons symbol={item.symbol} compact className="justify-end" />
+                <button onClick={() => removeSymbol(item.symbol)} className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground opacity-100 transition hover:bg-down/15 hover:text-down sm:opacity-0 sm:group-hover:opacity-100" aria-label={`remove ${item.symbol}`}>
                   <X className="h-3.5 w-3.5" />
                 </button>
               </Reorder.Item>

@@ -3,7 +3,7 @@
 import { navigate } from '@/lib/hash-router'
 import { runDemoLogin } from '@/lib/auto-login'
 import { ThemeToggle } from './theme-toggle'
-import { BrandMark, BrandText } from './brand-logo'
+import { BrandFullLogo } from './brand-logo'
 import { IMAGES } from '@/lib/images'
 import { cn } from '@/lib/utils'
 import { Menu, X } from 'lucide-react'
@@ -25,9 +25,8 @@ export function PublicShell({ children }: { children: React.ReactNode }) {
       {/* ---------- Navbar ---------- */}
       <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-7xl items-center gap-6 px-4 md:px-6">
-          <button onClick={() => navigate('/')} className="flex items-center gap-2.5" aria-label="TradeSim Pro home">
-            <BrandMark size={36} className="drop-shadow-md" />
-            <BrandText className="text-lg" />
+          <button onClick={() => navigate('/')} className="flex items-center" aria-label="Rehearo home">
+            <BrandFullLogo height={34} />
           </button>
           <nav className="ml-6 hidden items-center gap-1 lg:flex" aria-label="main">
             {LINKS.map(l => (
@@ -73,9 +72,8 @@ export function PublicShell({ children }: { children: React.ReactNode }) {
       <footer className="mt-auto border-t border-border bg-card">
         <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 pb-24 md:grid-cols-5 md:px-6 md:pb-12">
           <div className="md:col-span-2">
-            <div className="flex items-center gap-2.5">
-              <BrandMark size={36} className="drop-shadow-md" />
-              <BrandText className="text-lg" />
+            <div className="flex items-center">
+              <BrandFullLogo height={36} />
             </div>
             <p className="mt-3 max-w-sm text-sm leading-relaxed text-muted-foreground">
               India&apos;s most realistic paper trading platform. Practise on live NSE, BSE &amp; US markets with

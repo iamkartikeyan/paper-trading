@@ -26,6 +26,10 @@ import { Landmark, Search, Loader2, TrendingUp, PiggyBank, Wallet, X } from 'luc
 
 const SIP_KEY = 'ts-sips-v1'
 
+function amcSymbol(house: string): string {
+  return `AMC${house.toUpperCase().replace(/[^A-Z0-9]/g, '')}`
+}
+
 interface Sip { id: string; fundId: string; fundName: string; monthly: number; startNav: number; startedAt: number; units: number }
 
 function loadSips(): Sip[] {
@@ -94,8 +98,13 @@ export function MutualFundsView() {
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {topRated.map(f => (
               <button key={f.id} onClick={() => setDetail(f)} className="glass glass-hover rounded-2xl p-4 text-left">
-                <p className="truncate text-sm font-bold">{f.name}</p>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">{f.house} · {f.subCategory}</p>
+                <div className="flex items-start gap-2.5">
+                  <CompanyLogo symbol={amcSymbol(f.house)} name={f.house} size={32} rounded="rounded-lg" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-bold">{f.name}</p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">{f.house} · {f.subCategory}</p>
+                  </div>
+                </div>
                 <p className="num mt-2 text-lg font-extrabold text-up">+{f.returns.five}%<span className="text-[10px] font-medium text-muted-foreground"> /5Y</span></p>
                 <div className="mt-1 flex items-center gap-1">
                   {Array.from({ length: 5 }).map((_, i) => <span key={i} className={cn('h-1.5 w-4 rounded-full', i < f.rating ? 'bg-amber-400' : 'bg-muted')} />)}
@@ -138,7 +147,7 @@ export function MutualFundsView() {
                     <tr key={f.id} className="row-hover border-b border-border/60 last:border-0">
                       <td className="cursor-pointer py-2.5 pl-4 pr-2" onClick={() => setDetail(f)}>
                         <div className="flex items-center gap-2.5">
-                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 text-[10px] font-extrabold text-white">{f.house.slice(0, 2).toUpperCase()}</span>
+                          <CompanyLogo symbol={amcSymbol(f.house)} name={f.house} size={32} rounded="rounded-lg" />
                           <div className="min-w-0"><p className="truncate font-semibold">{f.name}</p><p className="text-[11px] text-muted-foreground">{f.house} · {f.subCategory}</p></div>
                         </div>
                       </td>
@@ -182,8 +191,11 @@ export function MutualFundsView() {
                 const invested = s.monthly * Math.max(1, Math.floor((Date.now() - s.startedAt) / (30 * 86400000)) + 1)
                 return (
                   <div key={s.id} className="glass rounded-2xl p-4">
-                    <div className="flex items-start justify-between">
-                      <p className="text-sm font-bold">{s.fundName}</p>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        {fund && <CompanyLogo symbol={amcSymbol(fund.house)} name={fund.house} size={30} rounded="rounded-lg" />}
+                        <p className="truncate text-sm font-bold">{s.fundName}</p>
+                      </div>
                       <button onClick={() => { const next = sips.filter(x => x.id !== s.id); setSips(next); saveSips(next); toast.info('SIP stopped') }} className="text-muted-foreground hover:text-down" aria-label="stop sip"><X className="h-3.5 w-3.5" /></button>
                     </div>
                     <p className="mt-1 text-[11px] text-muted-foreground">₹{formatINR(s.monthly)}/month · started {new Date(s.startedAt).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</p>
@@ -248,7 +260,10 @@ export function MutualFundsView() {
           {detail && (
             <>
               <DialogHeader>
-                <DialogTitle>{detail.name}</DialogTitle>
+                <DialogTitle className="flex items-center gap-2.5">
+                  <CompanyLogo symbol={amcSymbol(detail.house)} name={detail.house} size={36} rounded="rounded-lg" />
+                  <span>{detail.name}</span>
+                </DialogTitle>
                 <DialogDescription className="text-xs">{detail.house} · {detail.category} · {detail.subCategory} · managed by {detail.manager}</DialogDescription>
               </DialogHeader>
               <div className="grid grid-cols-3 gap-2 text-center">
@@ -294,7 +309,7 @@ export function MutualFundsView() {
         <DialogContent className="border-border bg-popover/97 sm:max-w-sm">
           {investFor && (
             <>
-              <DialogHeader><DialogTitle>Invest in {investFor.name}</DialogTitle><DialogDescription className="text-xs">Debited from your virtual wallet through the funds ledger.</DialogDescription></DialogHeader>
+              <DialogHeader><DialogTitle className="flex items-center gap-2.5"><CompanyLogo symbol={amcSymbol(investFor.house)} name={investFor.house} size={30} rounded="rounded-lg" /> Invest in {investFor.name}</DialogTitle><DialogDescription className="text-xs">Debited from your virtual wallet through the funds ledger.</DialogDescription></DialogHeader>
               <div className="space-y-3">
                 <div className="space-y-1.5">
                   <Label className="text-xs">Amount (₹)</Label>
@@ -337,7 +352,7 @@ export function MutualFundsView() {
         <DialogContent className="border-border bg-popover/97 sm:max-w-sm">
           {sipFor && (
             <>
-              <DialogHeader><DialogTitle>Start SIP — {sipFor.name}</DialogTitle><DialogDescription className="text-xs">Monthly auto-invest at live NAV. First instalment debits now.</DialogDescription></DialogHeader>
+              <DialogHeader><DialogTitle className="flex items-center gap-2.5"><CompanyLogo symbol={amcSymbol(sipFor.house)} name={sipFor.house} size={30} rounded="rounded-lg" /> Start SIP — {sipFor.name}</DialogTitle><DialogDescription className="text-xs">Monthly auto-invest at live NAV. First instalment debits now.</DialogDescription></DialogHeader>
               <div className="space-y-3">
                 <div className="space-y-1.5">
                   <Label className="text-xs">Monthly amount (min ₹{sipFor.minSip})</Label>

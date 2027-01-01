@@ -382,25 +382,56 @@ function mapRow(r: { id: string; headline: string; source: string; url: string; 
   }
 }
 
+const STOP_WORDS = new Set(['the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'amid', 'over', 'after', 'behind', 'among', 'says', 'here', 'why', 'what', 'how', 'are', 'was', 'key', 'top'])
+
+function headlineTokens(headline: string): Set<string> {
+  const words = headline
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(w => w.length >= 3 && !STOP_WORDS.has(w))
+  return new Set(words)
+}
+
+function isNearDuplicate(a: Set<string>, b: Set<string>): boolean {
+  if (a.size === 0 || b.size === 0) return false
+  let overlap = 0
+  for (const w of a) if (b.has(w)) overlap++
+  return overlap / Math.min(a.size, b.size) >= 0.45
+}
+
 export async function getMarketNews(limit = 20): Promise<{ news: LiveNewsItem[]; meta: NewsMeta }> {
   ensureNewsScheduler() // belt & braces: always armed once news is served
 
-  let rows = await db.newsCache.findMany({ orderBy: { publishedAt: 'desc' }, take: limit })
+  const fetchTake = Math.min(200, Math.max(limit * 4, 40))
+  let rows = await db.newsCache.findMany({ orderBy: { publishedAt: 'desc' }, take: fetchTake })
   if (rows.length === 0) {
     // cold start (fresh deploy): fetch once synchronously so the UI is never empty
     await refreshNews()
-    rows = await db.newsCache.findMany({ orderBy: { publishedAt: 'desc' }, take: limit })
+    rows = await db.newsCache.findMany({ orderBy: { publishedAt: 'desc' }, take: fetchTake })
     if (rows.length === 0) throw new Error('news sources unavailable')
   }
+
+  // Deduplicate near-identical stories from multiple syndicates (e.g. 4 portals covering the same headline)
+  const kept: typeof rows = []
+  const keptTokens: Array<Set<string>> = []
+  for (const r of rows) {
+    const tokens = headlineTokens(r.headline)
+    if (keptTokens.some(prev => isNearDuplicate(prev, tokens))) continue
+    kept.push(r)
+    keptTokens.push(tokens)
+    if (kept.length >= limit) break
+  }
+
   const [totalStored, fhCount, gnCount] = await Promise.all([
     db.newsCache.count(),
     db.newsCache.count({ where: { provider: 'finnhub' } }),
     db.newsCache.count({ where: { provider: 'gnews' } }),
   ])
-  const updatedAt = rows[0]?.publishedAt ?? new Date()
+  const updatedAt = kept[0]?.publishedAt ?? new Date()
   const fetchedMax = await db.newsCache.findFirst({ orderBy: { fetchedAt: 'desc' }, select: { fetchedAt: true } })
   return {
-    news: rows.map(mapRow),
+    news: kept.map(mapRow),
     meta: {
       updatedAt: (fetchedMax?.fetchedAt ?? updatedAt).toISOString(),
       autoFetchMs: NEWS_AUTO_FETCH_MS,

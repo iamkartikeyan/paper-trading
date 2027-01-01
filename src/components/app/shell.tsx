@@ -8,8 +8,10 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/s
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { ConnectionBadge } from './connection-badge'
 import { CommandPalette } from './command-palette'
+import { QuickOrderDialog } from './quick-order-dialog'
+import { openQuickOrder } from '@/lib/quick-order'
 import { NAV_GROUPS, type NavItem } from './nav-config'
-import { BrandMark, BrandText } from './brand-logo'
+import { BrandMark, BrandFullLogo } from './brand-logo'
 import { ThemeToggle } from './theme-toggle'
 import { useHashRoute, navigate } from '@/lib/hash-router'
 import { useAuthStore } from '@/stores/auth-store'
@@ -24,7 +26,7 @@ import {
   LayoutDashboard, Star, ArrowRightLeft, BookOpen, Wallet, Trophy, Bell, Shield,
   Search, ChevronLeft, LogOut, Command, LineChart, CandlestickChart, Layers,
   PieChart, IndianRupee, Newspaper, Filter, CalendarDays, GraduationCap, BarChart3,
-  Settings, LifeBuoy, Building2, Sparkles, Target, TrendingUp, Menu,
+  Settings, LifeBuoy, Building2, Sparkles, Target, TrendingUp, Menu, Plus,
   Landmark, Boxes, Briefcase, MoreHorizontal, FlaskConical,
 } from 'lucide-react'
 
@@ -69,22 +71,21 @@ export function AppShell({ children, onLogout }: { children: React.ReactNode; on
             transition={{ type: 'spring', stiffness: 300, damping: 30 }}
             className="sticky top-0 hidden h-screen shrink-0 flex-col border-r border-border bg-sidebar/85 backdrop-blur-xl md:flex"
           >
-            <div className="flex h-16 items-center gap-2.5 px-4">
-              <BrandMark size={36} className="shrink-0 drop-shadow-md" />
-              <AnimatePresence>
-                {!collapsed && (
-                  <motion.div initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -6 }} className="min-w-0">
-                    <BrandText className="text-[15px]" />
-                    <div className="mt-0.5 text-[10px] text-muted-foreground">Live markets · Virtual money</div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+            <div className="flex h-20 items-center gap-2.5 px-4">
+              {collapsed ? (
+                <BrandMark size={42} className="mx-auto shrink-0 drop-shadow-sm" />
+              ) : (
+                <motion.div initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} className="min-w-0">
+                  <BrandFullLogo height={44} />
+                  <div className="mt-1 text-xs text-muted-foreground">Live markets · Virtual money</div>
+                </motion.div>
+              )}
             </div>
 
             <nav className="nice-scroll flex-1 space-y-4 overflow-y-auto px-2.5 py-3" aria-label="primary">
               {NAV_GROUPS.map(group => (
                 <div key={group.title}>
-                  {!collapsed && <div className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">{group.title}</div>}
+                  {!collapsed && <div className="px-3 pb-1.5 text-xs font-medium text-muted-foreground">{group.title}</div>}
                   {collapsed && group.title !== 'Main' && <div className="mx-auto my-2 h-px w-6 bg-border" />}
                   <div className="space-y-0.5">
                     {group.items.map(item => (
@@ -95,7 +96,7 @@ export function AppShell({ children, onLogout }: { children: React.ReactNode; on
               ))}
               {isAdmin && (
                 <>
-                  {collapsed ? <div className="mx-auto my-2 h-px w-6 bg-border" /> : <div className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">Admin</div>}
+                  {collapsed ? <div className="mx-auto my-2 h-px w-6 bg-border" /> : <div className="px-3 pb-1.5 text-xs font-medium text-muted-foreground">Admin</div>}
                   <div className="space-y-0.5">
                     <NavButton item={{ to: '/admin', label: 'Admin Panel', icon: Shield }} isActive={active('/admin')} collapsed={collapsed} />
                   </div>
@@ -117,7 +118,6 @@ export function AppShell({ children, onLogout }: { children: React.ReactNode; on
                     <ChevronLeft className="h-4 w-4" />
                   </motion.span>
                 </button>
-                <ThemeToggle compact />
                 <button
                   onClick={onLogout}
                   className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-down/10 hover:text-down"
@@ -134,9 +134,8 @@ export function AppShell({ children, onLogout }: { children: React.ReactNode; on
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Topbar */}
           <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border bg-background/90 px-4 backdrop-blur-xl md:px-6">
-            <div className="flex items-center gap-2 md:hidden">
-              <BrandMark size={30} className="drop-shadow" />
-              <BrandText className="text-sm" />
+            <div className="flex items-center md:hidden">
+              <BrandFullLogo height={28} />
             </div>
 
             <button
@@ -145,12 +144,21 @@ export function AppShell({ children, onLogout }: { children: React.ReactNode; on
             >
               <Search className="h-4 w-4" />
               <span className="flex-1 text-left">Search stocks, pages, actions…</span>
-              <kbd className="flex items-center gap-0.5 rounded border border-border bg-muted px-1.5 py-0.5 text-[10px]">
+              <kbd className="flex items-center gap-0.5 rounded border border-border bg-muted px-1.5 py-0.5 text-[11px]">
                 <Command className="h-2.5 w-2.5" />K
               </kbd>
             </button>
 
             <div className="ml-auto flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => openQuickOrder(undefined, 'BUY')}
+                className="gradient-primary inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-bold shadow-xs transition-opacity hover:opacity-95"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Buy / Sell</span>
+                <span className="sm:hidden">Order</span>
+              </button>
               {istTime && <span className="hidden text-[11px] tabular-nums text-muted-foreground lg:block">IST {istTime}</span>}
               <div className="md:hidden">
                 <ConnectionBadge compact />
@@ -169,7 +177,7 @@ export function AppShell({ children, onLogout }: { children: React.ReactNode; on
                   <button className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-muted/60 text-muted-foreground transition-colors hover:text-foreground" aria-label="Notifications">
                     <Bell className="h-4 w-4" />
                     {unreadCount > 0 && (
-                      <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-down px-1 text-[9px] font-bold text-white">
+                      <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-down px-1 text-[11px] font-bold text-white">
                         {unreadCount > 9 ? '9+' : unreadCount}
                       </span>
                     )}
@@ -205,9 +213,7 @@ export function AppShell({ children, onLogout }: { children: React.ReactNode; on
                 </PopoverContent>
               </Popover>
 
-              <div className="hidden md:block">
-                <ThemeToggle />
-              </div>
+              <ThemeToggle />
 
               <Popover>
                 <PopoverTrigger asChild>
@@ -278,7 +284,7 @@ export function AppShell({ children, onLogout }: { children: React.ReactNode; on
             <button
               key={item.to}
               onClick={() => navigate(item.to)}
-              className={cn('relative flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-medium', isActive ? 'text-primary' : 'text-muted-foreground')}
+              className={cn('relative flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium', isActive ? 'text-primary' : 'text-muted-foreground')}
               aria-current={isActive ? 'page' : undefined}
             >
               {isActive && <motion.span layoutId="mobile-active" className="absolute top-0 h-0.5 w-8 rounded-full bg-primary" />}
@@ -289,7 +295,7 @@ export function AppShell({ children, onLogout }: { children: React.ReactNode; on
         })}
         <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
           <SheetTrigger asChild>
-            <button className="relative flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-muted-foreground" aria-label="More sections">
+            <button className="relative flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted-foreground" aria-label="More sections">
               <MoreHorizontal className="h-5 w-5" />
               More
             </button>
@@ -326,6 +332,7 @@ export function AppShell({ children, onLogout }: { children: React.ReactNode; on
       </nav>
 
       <CommandPalette isAdmin={isAdmin} />
+      <QuickOrderDialog />
     </div>
   )
 }
@@ -353,7 +360,7 @@ function NavButton({ item, isActive, collapsed }: { item: NavItem; isActive: boo
           <item.icon className={cn('h-[17px] w-[17px] shrink-0')} />
           {!collapsed && <span className="truncate">{item.label}</span>}
           {!collapsed && item.badge && (
-            <span className="ml-auto rounded-full bg-primary/15 px-1.5 py-0.5 text-[9px] font-bold text-primary">{item.badge}</span>
+            <span className="ml-auto rounded-full bg-primary/15 px-1.5 py-0.5 text-[11px] font-bold text-primary">{item.badge}</span>
           )}
         </button>
       </TooltipTrigger>

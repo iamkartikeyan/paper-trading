@@ -266,12 +266,12 @@ export function LandingView() {
                   <span className="h-2.5 w-2.5 rounded-full bg-amber-400/70" />
                   <span className="h-2.5 w-2.5 rounded-full bg-up/70" />
                   <span className="ml-2 text-[11px] font-medium text-muted-foreground">TradeSim Terminal · LIVE</span>
-                  <span className="ml-auto flex items-center gap-1 text-[10px] font-bold text-up"><span className="live-dot h-1.5 w-1.5 rounded-full bg-up" /> STREAMING</span>
+                  <span className="ml-auto flex items-center gap-1 text-xs font-bold text-up"><span className="live-dot h-1.5 w-1.5 rounded-full bg-up" /> STREAMING</span>
                 </div>
                 <div className="grid grid-cols-2 gap-px bg-border sm:grid-cols-3">
                   {displayIndices.map(idx => (
                     <div key={idx.symbol} className="bg-card p-3.5">
-                      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{idx.symbol === '^NSEI' ? 'NIFTY 50' : idx.symbol === '^BSESN' ? 'SENSEX' : idx.symbol === '^NSEBANK' ? 'BANK NIFTY' : idx.name ?? idx.symbol}</p>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{idx.symbol === '^NSEI' ? 'NIFTY 50' : idx.symbol === '^BSESN' ? 'SENSEX' : idx.symbol === '^NSEBANK' ? 'BANK NIFTY' : idx.name ?? idx.symbol}</p>
                       <PriceCell value={idx.ltp} className="mt-1 text-lg font-bold" />
                       <ChangePill change={idx.change} changePct={idx.changePct} className="mt-0.5 block" />
                     </div>
@@ -279,13 +279,13 @@ export function LandingView() {
                 </div>
                 <div className="border-t border-border px-4 py-3">
                   <div className="mb-1 flex items-center justify-between">
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">NIFTY 50 · today</p>
-                    <span className="flex items-center gap-1 text-[10px] font-bold text-up"><TrendingUp className="h-3 w-3" /> +1.24%</span>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">NIFTY 50 · today</p>
+                    <span className="flex items-center gap-1 text-xs font-bold text-up"><TrendingUp className="h-3 w-3" /> +1.24%</span>
                   </div>
                   <HeroSparkChart />
                 </div>
                 <div className="border-t border-border px-4 py-3">
-                  <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Top gainers · live</p>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Top gainers · live</p>
                   <div className="space-y-1.5">
                     {movers.map(m => (
                       <div key={m.symbol} className="flex items-center justify-between text-sm">
@@ -307,14 +307,14 @@ export function LandingView() {
                   <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-up/15 text-up"><Zap className="h-4 w-4" /></span>
                   <div>
                     <p className="text-xs font-bold">Order filled in 0.2s</p>
-                    <p className="num text-[10px] text-muted-foreground">BUY 10 RELIANCE @ ₹1,377</p>
+                    <p className="num text-xs text-muted-foreground">BUY 10 RELIANCE @ ₹1,377</p>
                   </div>
                 </div>
               </div>
               <div className="glass floaty-delay absolute -right-3 -top-5 hidden rounded-xl p-3 shadow-xl sm:block">
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Portfolio</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Portfolio</p>
                 <p className="num text-base font-extrabold text-up">+₹18,420</p>
-                <p className="text-[10px] text-up">+1.84% today</p>
+                <p className="text-xs text-up">+1.84% today</p>
               </div>
             </motion.div>
           </div>
@@ -412,7 +412,7 @@ export function LandingView() {
                 <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/15 text-primary"><BadgeCheck className="h-4 w-4" /></span>
                 <div>
                   <p className="text-xs font-bold">Strategy proven 3× over</p>
-                  <p className="num text-[10px] text-muted-foreground">Backtested on 5y real data</p>
+                  <p className="num text-xs text-muted-foreground">Backtested on 5y real data</p>
                 </div>
               </div>
             </motion.div>
@@ -542,7 +542,7 @@ export function LandingView() {
                 }
               >
                 {plan.highlight && (
-                  <span className="gradient-primary absolute -top-3 left-1/2 -translate-x-1/2 rounded-full px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-white">Most popular</span>
+                  <span className="gradient-primary absolute -top-3 left-1/2 -translate-x-1/2 rounded-full px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-white">Most popular</span>
                 )}
                 <h3 className="text-lg font-bold">{plan.name}</h3>
                 <p className="mt-1 text-sm text-muted-foreground">{plan.tagline}</p>

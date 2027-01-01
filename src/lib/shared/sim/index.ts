@@ -72,7 +72,7 @@ const INTRADAY_DAYS: Partial<Record<TimeframeKey, number>> = { '1m': 5, '5m': 22
 
 export function simCandles(symbol: string, timeframe: TimeframeKey, now = Date.now()): ProviderCandle[] {
   if (!isSimSymbol(symbol)) return []
-  if (timeframe === '1D' || timeframe === '1W' || timeframe === '1M') {
+  if (timeframe === '1D' || timeframe === '1W' || timeframe === '1M' || timeframe === '1Y' || timeframe === '50Y') {
     const daily = dailyCandles(symbol, now)
     if (timeframe === '1D') {
       // return the full 5y daily history; today's candle is live
@@ -90,8 +90,8 @@ export function simCandles(symbol: string, timeframe: TimeframeKey, now = Date.n
       }
       return out
     }
-    // weekly / monthly aggregation
-    const factor = timeframe === '1W' ? 5 : 21
+    // weekly / monthly / yearly aggregation
+    const factor = timeframe === '1W' ? 5 : timeframe === '1M' || timeframe === '50Y' ? 21 : 252
     const out: ProviderCandle[] = []
     for (let i = 0; i < daily.length; i += factor) {
       const bucket = daily.slice(i, i + factor)

@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { ok, fail } from '@/lib/server/api-helpers'
 import { engineGetQuotes, EngineUnavailableError } from '@/lib/server/internal-client'
+import { getLiveQuotesDirect } from '@/lib/server/market-data'
 import { NSE_UNIVERSE } from '@shared/universe'
 import { db } from '@/lib/db'
 import SEED from '@/lib/seed-snapshot.json'
@@ -122,6 +123,14 @@ export async function GET(req: NextRequest) {
       return fail(502, 'UPSTREAM', 'Market data provider unreachable')
     }
     quality = 'STALE'
+  }
+
+  // Layer 1b — direct Yahoo Finance quotes (serverless hosts such as Vercel)
+  try {
+    const direct = await getLiveQuotesDirect(symbols)
+    if (direct.length > 0) return ok({ ticks: direct.map(normalizeTick), quality: 'LIVE', lastTickAt: Date.now(), count: direct.length, layer: 'yahoo-direct' })
+  } catch {
+    /* keep falling */
   }
 
   // Layer 2 — DB candles (real historical closes)

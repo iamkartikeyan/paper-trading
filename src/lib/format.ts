@@ -11,7 +11,10 @@ export function formatINR(value: number | string | null | undefined, opts?: { de
 }
 
 export function formatMoney(value: number | string | null | undefined, opts?: { decimals?: number }): string {
-  return `₹${formatINR(value, opts)}`
+  if (value == null || Number.isNaN(Number(value))) return '—'
+  const n = Number(value)
+  const sign = n < 0 ? '-' : ''
+  return `${sign}₹${formatINR(Math.abs(n), opts)}`
 }
 
 /** compact ₹1.23L / ₹4.56Cr / ₹78.9K */

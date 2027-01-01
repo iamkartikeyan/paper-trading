@@ -281,7 +281,7 @@ function broadcastGainersLosers(): void {
   if (Date.now() - lastGainersLosersAt < 30000) return
   lastGainersLosersAt = Date.now()
   const ranked = Array.from(state.quotes.values())
-    .filter(t => !isIndexSymbol(t.symbol) && t.volume > 0)
+    .filter(t => !isIndexSymbol(t.symbol) && t.volume > 0 && !t.stale && !t.source?.startsWith('sim'))
     .sort((a, b) => b.changePct - a.changePct)
   const payload: GainersLosersPayload = {
     gainers: ranked.slice(0, 5).map(t => ({ symbol: t.symbol, ltp: t.ltp, changePct: t.changePct })),

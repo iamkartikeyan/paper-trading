@@ -2,7 +2,7 @@
 
 /** Shared navigation model — sections available in the app shell + command palette. */
 import {
-  LayoutDashboard, Star, ArrowRightLeft, BookOpen, Wallet, Trophy, Bell, Shield,
+  LayoutDashboard, Star, ArrowRightLeft, BookOpen, Trophy, Bell,
   TrendingUp, Layers, IndianRupee, Boxes, PieChart, Building2, Landmark,
   CandlestickChart, Target, Filter, Newspaper, CalendarDays, BarChart3,
   GraduationCap, FlaskConical, Sparkles, Settings, LifeBuoy,
@@ -34,7 +34,7 @@ export const NAV_GROUPS: NavGroup[] = [
     title: 'Invest',
     items: [
       { to: '/portfolio', label: 'Portfolio', icon: PieChart },
-      { to: '/ipo', label: 'IPO', icon: Building2, badge: 'New' },
+      { to: '/ipo', label: 'IPO Center', icon: Building2 },
       { to: '/mutual-funds', label: 'Mutual Funds', icon: Landmark },
       { to: '/option-chain', label: 'Option Chain', icon: CandlestickChart },
       { to: '/strategies', label: 'F&O Strategies', icon: Target },

@@ -7,6 +7,7 @@ import { subscribeSymbols } from '@/lib/socket'
 import { PriceCell, ChangePill } from './atoms'
 import { prettySymbol } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { goStock } from '@/lib/hash-router'
 import { INDEX_META } from '@shared/universe'
 
 interface IndexQuote {
@@ -53,11 +54,16 @@ export function MarketStrip() {
   })
 
   return (
-    <div className="grid grid-cols-3 divide-x divide-white/5 overflow-hidden rounded-xl glass" role="status" aria-label="market indices">
+    <div className="grid grid-cols-3 divide-x divide-border overflow-hidden rounded-xl glass" role="status" aria-label="market indices">
       {merged.map(idx => (
-        <div key={idx.symbol} className="flex min-w-0 items-center justify-between gap-2 px-3 py-2.5 sm:px-4">
+        <button
+          key={idx.symbol}
+          type="button"
+          onClick={() => goStock(idx.symbol)}
+          className="flex min-w-0 items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors hover:bg-muted/50 sm:px-4"
+        >
           <div className="min-w-0">
-            <div className="truncate text-[10px] font-semibold uppercase tracking-wider text-muted-foreground sm:text-[11px]">{idx.short}</div>
+            <div className="truncate text-xs font-semibold tracking-wide text-muted-foreground">{idx.label}</div>
             <div className="text-sm font-semibold sm:text-base">
               {Number.isNaN(idx.ltp) ? (
                 <span className="inline-block h-5 w-20 shimmer rounded" />
@@ -68,9 +74,8 @@ export function MarketStrip() {
           </div>
           <div className="text-right">
             {Number.isNaN(idx.changePct) ? <span className="inline-block h-3.5 w-14 shimmer rounded" /> : <ChangePill change={idx.change} changePct={idx.changePct} className="block" />}
-            <div className="mt-0.5 hidden text-[10px] text-muted-foreground sm:block">{prettySymbol(idx.label)}</div>
           </div>
-        </div>
+        </button>
       ))}
     </div>
   )

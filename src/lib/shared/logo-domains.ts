@@ -214,18 +214,27 @@ export const LOGO_DOMAINS: Record<string, string> = {
   AMD: 'amd.com',
   INTC: 'intel.com',
   JPM: 'jpmorgan.com',
+  // ---- IPO pipeline ----
+  TATACAPITAL: 'tatacapital.com',
+  WEWORKINDIA: 'wework.co.in',
+  STUDDSACCESSORIES: 'studds.com',
+  AVANSEFINANCIAL: 'avanse.com',
+  PHYSICSWALLAH: 'pw.live',
+  ATHERENERGY: 'atherenergy.com',
+  ETERNALZOMATO: 'zomato.com',
+  SURAKSHADIAGNOSTIC: 'surakshanet.com',
 }
 
 /** Deterministic brand colour for monogram fallbacks (no purple family). */
 const PALETTE = [
-  'from-emerald-500 to-teal-600',
-  'from-teal-500 to-emerald-600',
-  'from-amber-500 to-orange-600',
-  'from-rose-500 to-red-600',
-  'from-sky-500 to-blue-600',
-  'from-lime-500 to-green-600',
-  'from-cyan-500 to-teal-600',
-  'from-orange-500 to-amber-600',
+  'from-emerald-700 to-teal-800',
+  'from-teal-700 to-emerald-800',
+  'from-amber-700 to-orange-800',
+  'from-rose-700 to-red-800',
+  'from-sky-700 to-blue-800',
+  'from-green-700 to-emerald-800',
+  'from-cyan-700 to-teal-800',
+  'from-orange-700 to-amber-800',
 ]
 
 export function brandClass(symbol: string): string {

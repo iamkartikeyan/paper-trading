@@ -96,11 +96,10 @@ export default function Home() {
     if (autoStartedRef.current) return
     autoStartedRef.current = true
     if (!accessToken) {
-      setAutoState('loading')
+      Promise.resolve().then(() => setAutoState('loading'))
       void runDemoLogin().then(ok => setAutoState(ok ? 'idle' : 'failed'))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [accessToken])
   const retryAutoLogin = () => {
     setAutoState('loading')
     void runDemoLogin().then(ok => setAutoState(ok ? 'idle' : 'failed'))
@@ -244,7 +243,7 @@ export default function Home() {
           {route.path === '/help' && <HelpView />}
           {route.path === '/api' && <DashboardView />}
           {route.path === '/admin' && user?.role === 'ADMIN' && <AdminView />}
-          {!['/markets', '/watchlists', '/orders', '/tradebook', '/portfolio', '/positions', '/funds', '/basket', '/option-chain', '/strategies', '/ipo', '/mutual-funds', '/news', '/screener', '/analytics', '/calendar', '/learn', '/alerts', '/notifications', '/leaderboard', '/settings', '/help', '/api', '/admin'].includes(route.path) && route.segments[0] !== 'stock' && <DashboardView />}
+          {!['/dashboard', '/markets', '/watchlists', '/orders', '/tradebook', '/portfolio', '/positions', '/funds', '/basket', '/option-chain', '/strategies', '/ipo', '/mutual-funds', '/news', '/screener', '/analytics', '/calendar', '/learn', '/alerts', '/notifications', '/leaderboard', '/settings', '/help', '/api', '/admin'].includes(route.path) && route.segments[0] !== 'stock' && <DashboardView />}
         </motion.div>
       </AnimatePresence>
       <OnboardingTour />

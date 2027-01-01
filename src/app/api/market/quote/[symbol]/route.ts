@@ -1,7 +1,8 @@
 import { NextRequest } from 'next/server'
 import { ok, fail, requireAuth } from '@/lib/server/api-helpers'
 import { engineGetQuotes, EngineUnavailableError } from '@/lib/server/internal-client'
-import { getInstrument } from '@/lib/server/market-data'
+import { getInstrument, getLiveQuotesDirect } from '@/lib/server/market-data'
+import SEED from '@/lib/seed-snapshot.json'
 
 /** GET /api/market/quote/:symbol — live quote from the engine cache (provenance-stamped). */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ symbol: string }> }) {
@@ -18,6 +19,19 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ symbol: str
     return ok({ quote: tick, instrument: inst, quality, lastTickAt, receivedAt: tick.receivedAt, source: tick.source })
   } catch (err) {
     if (err instanceof EngineUnavailableError) {
+      const direct = await getLiveQuotesDirect([symbol]).catch(() => [])
+      const tick = direct[0] ?? ((SEED as any).quotes?.[symbol] ?? null)
+      if (tick) {
+        const inst = await getInstrument(symbol).catch(() => null)
+        return ok({
+          quote: tick,
+          instrument: inst,
+          quality: direct[0] ? 'LIVE' : 'STALE',
+          lastTickAt: tick.receivedAt ?? Date.now(),
+          receivedAt: tick.receivedAt ?? Date.now(),
+          source: tick.source ?? 'yahoo:direct',
+        })
+      }
       return fail(503, 'ENGINE_DOWN', 'Live data briefly unavailable — serving the latest cached real prices')
     }
     return fail(502, 'UPSTREAM', 'Market data provider unreachable')

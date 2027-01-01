@@ -17,14 +17,12 @@ export async function GET(req: NextRequest) {
   const period = (new URL(req.url).searchParams.get('period') ?? 'all') as 'weekly' | 'monthly' | 'all'
 
   // period start boundary (IST)
-  const { date } = istNow()
+  const { weekday } = istNow()
   const now = new Date()
   let startBoundary: Date
   if (period === 'weekly') {
     const d = new Date(now)
-    const istNowMs = Date.now()
-    const dow = date.includes('Sun') ? 0 : date.includes('Mon') ? 1 : date.includes('Tue') ? 2 : date.includes('Wed') ? 3 : date.includes('Thu') ? 4 : date.includes('Fri') ? 5 : 6
-    d.setUTCDate(d.getUTCDate() - ((dow + 6) % 7)) // last Monday
+    d.setUTCDate(d.getUTCDate() - ((weekday + 6) % 7)) // last Monday
     d.setUTCHours(0, 0, 0, 0)
     startBoundary = d
   } else if (period === 'monthly') {

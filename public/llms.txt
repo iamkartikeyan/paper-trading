@@ -1,0 +1,13 @@
+# TradeSim Pro
+
+> Real-time paper trading platform for Indian (NSE/BSE) and US stock markets with ₹10,00,000 virtual capital.
+
+## Features
+- Live market data via Angel One SmartAPI WebSocketV2 (NSE) and Yahoo Finance / Finnhub
+- Interactive candlestick charts, market depth, option chain, screener, and news feed
+- Realistic order matching engine (MARKET, LIMIT, SL, SL-M, GTT, Bracket, Cover, Iceberg) with Indian brokerage & STT calculation
+- Portfolio analytics, tradebook, ledger, price alerts, and leaderboard
+
+## Key URLs
+- App: /
+- OpenAPI Specification: /api/openapi

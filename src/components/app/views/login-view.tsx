@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { toast } from 'sonner'
 import { Mail, Lock, User as UserIcon, ArrowRight, Loader2, BadgeCheck, KeyRound, Zap } from 'lucide-react'
-import { BrandMark, BrandText } from '../brand-logo'
+import { BrandFullLogo } from '../brand-logo'
 
 type Mode = 'login' | 'signup' | 'forgot' | 'reset' | 'verify'
 
@@ -130,11 +130,8 @@ export function LoginView({ mode: initialMode }: { mode: Mode }) {
         className="w-full max-w-[420px]"
       >
         <div className="mb-7 flex flex-col items-center gap-3 text-center">
-          <BrandMark size={56} className="drop-shadow-xl" />
+          <BrandFullLogo height={48} className="drop-shadow-sm" />
           <div>
-            <h1 className="font-[family-name:var(--font-display)] text-2xl font-bold">
-              <BrandText className="text-2xl" />
-            </h1>
             <p className="mt-1 text-xs tracking-wide text-muted-foreground">REAL DATA · FAKE MONEY · REAL EMOTIONS</p>
           </div>
         </div>

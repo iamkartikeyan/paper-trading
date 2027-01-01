@@ -14,7 +14,7 @@ const SCHEMA = join(__dirname, '../../../prisma/schema.prisma')
 describe('integration: buy → hold → sell against a real DB', () => {
   beforeAll(() => {
     rmSync(TMP_DB, { force: true })
-    execSync(`npx prisma db push --schema ${SCHEMA} --skip-generate`, {
+    execSync(`npx prisma db push --schema "${SCHEMA}" --skip-generate`, {
       env: { ...process.env, DATABASE_URL: `file:${TMP_DB}` },
       stdio: 'pipe',
     })

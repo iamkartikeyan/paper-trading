@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from '@/components/ui/command'
 import { useQuery } from '@tanstack/react-query'
 import { prettySymbol } from '@/lib/format'
+import { openQuickOrder } from '@/lib/quick-order'
 import { Search, TrendingUp, Shield } from 'lucide-react'
 import { NAV_GROUPS } from './nav-config'
 
@@ -87,7 +88,29 @@ export function CommandPalette({ isAdmin }: { isAdmin?: boolean }) {
                     <TrendingUp className="h-4 w-4 shrink-0 text-up" />
                     <span className="font-semibold">{prettySymbol(hit.symbol)}</span>
                     <span className="truncate text-muted-foreground">{hit.name}</span>
-                    <span className="ml-auto shrink-0 rounded border border-border bg-muted/70 px-1.5 py-0.5 text-[10px] text-muted-foreground">{hit.exchange}</span>
+                    <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                      {!hit.symbol.startsWith('^') && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={e => { e.stopPropagation(); setOpen(false); setQ(''); openQuickOrder(hit.symbol, 'BUY') }}
+                            className="flex h-6 w-6 items-center justify-center rounded bg-primary text-[11px] font-extrabold text-[#042016] hover:bg-[#00B386]"
+                            title={`Buy ${prettySymbol(hit.symbol)}`}
+                          >
+                            B
+                          </button>
+                          <button
+                            type="button"
+                            onClick={e => { e.stopPropagation(); setOpen(false); setQ(''); openQuickOrder(hit.symbol, 'SELL') }}
+                            className="flex h-6 w-6 items-center justify-center rounded bg-rose-600 text-[11px] font-extrabold text-white hover:bg-rose-700"
+                            title={`Sell ${prettySymbol(hit.symbol)}`}
+                          >
+                            S
+                          </button>
+                        </>
+                      )}
+                      <span className="rounded border border-border bg-muted/70 px-1.5 py-0.5 text-[10px] text-muted-foreground">{hit.exchange}</span>
+                    </div>
                   </CommandItem>
                 ))}
               </CommandGroup>

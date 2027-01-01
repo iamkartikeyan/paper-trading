@@ -4,18 +4,18 @@
  * Basket Orders — build multi-stock baskets, see live margin & charge
  * estimates, save them and fire every leg as real engine orders in one click.
  */
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
 import { api, genIdempotencyKey } from '@/lib/api'
+import { subscribeSymbols, unsubscribeSymbols } from '@/lib/socket'
 import { useLiveStore } from '@/stores/live-store'
-import { PriceCell, ChangePill, EmptyState, SkeletonBox } from '../atoms'
+import { PriceCell, EmptyState } from '../atoms'
 import { prettySymbol, formatINR } from '@/lib/format'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Boxes, Plus, Trash2, Loader2, Rocket, Save, FolderOpen, Layers3 } from 'lucide-react'
@@ -51,15 +51,24 @@ export function BasketView() {
   const { data: portfolio } = useQuery({ queryKey: ['portfolio'], queryFn: () => api<any>('/api/portfolio'), refetchInterval: 30000 })
   const cash = Number(portfolio?.portfolio?.cash ?? 0)
 
-  // live quotes for every leg
   const symbols = legs.map(l => l.symbol)
+  const symbolsKey = Array.from(new Set(symbols)).join(',')
   const quotes = useLiveStore(s => s.quotes)
+
+  useEffect(() => {
+    if (!symbolsKey) return
+    const syms = symbolsKey.split(',')
+    subscribeSymbols(syms)
+    return () => unsubscribeSymbols(syms)
+  }, [symbolsKey])
+
   const { data: quoteRes } = useQuery({
-    queryKey: ['basket-quotes', symbols.join(',')],
+    queryKey: ['basket-quotes', symbolsKey],
     queryFn: async () => {
-      const res = await Promise.all(symbols.map(s => api<{ quote: any }>(`/api/market/quote/${encodeURIComponent(s)}`).catch(() => null)))
+      const syms = symbolsKey.split(',').filter(Boolean)
+      const res = await Promise.all(syms.map(s => api<{ quote: any }>(`/api/market/quote/${encodeURIComponent(s)}`).catch(() => null)))
       const map: Record<string, any> = {}
-      symbols.forEach((s, i) => { if (res[i]?.quote) map[s] = res[i].quote })
+      syms.forEach((s, i) => { if (res[i]?.quote) map[s] = res[i].quote })
       return map
     },
     enabled: symbols.length > 0,
@@ -69,7 +78,8 @@ export function BasketView() {
 
   const estimate = useMemo(() => {
     const priceOfLocal = (s: string) => quotes[s]?.ltp ?? quoteRes?.[s]?.ltp ?? null
-    let value = 0, charges = 0
+    let value = 0
+    let charges = 0
     for (const l of legs) {
       const p = priceOfLocal(l.symbol)
       if (!p) continue
@@ -84,7 +94,7 @@ export function BasketView() {
       charges += brokerage + stt + txn + sebi + gst + stamp
     }
     return { buyValue: value, charges, margin: value + charges }
-  }, [legs, quoteRes, quotes])  
+  }, [legs, quoteRes, quotes])
 
   const fire = async () => {
     setBusy(true)
@@ -110,6 +120,7 @@ export function BasketView() {
     else toast.error('Basket failed — check charges & available margin')
     setTimeout(() => window.dispatchEvent(new Event('tradesim:refresh-portfolio')), 600)
     qc.invalidateQueries({ queryKey: ['holdings'] })
+    qc.invalidateQueries({ queryKey: ['portfolio'] })
   }
 
   return (
@@ -117,61 +128,83 @@ export function BasketView() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2.5 font-[family-name:var(--font-display)] text-2xl font-extrabold tracking-tight">
-            <Boxes className="h-6 w-6 text-primary" /> Basket Orders
+            <Boxes className="h-6 w-6 text-[#007556] dark:text-primary" /> Basket Orders
           </h1>
-          <p className="mt-0.5 text-sm text-muted-foreground">Club multiple stocks into one basket, estimate margin, fire in a single click</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">Club multiple stocks into one basket, estimate margin, and fire in one click</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" className="border-border" onClick={() => setSaveOpen(true)} disabled={legs.length === 0}><Save className="mr-1.5 h-4 w-4" /> Save</Button>
-          <Button className="gradient-primary font-bold text-white" onClick={() => setAddOpen(true)}><Plus className="mr-1.5 h-4 w-4" /> Add stock</Button>
+          <Button variant="outline" className="border-border" onClick={() => setSaveOpen(true)} disabled={legs.length === 0}>
+            <Save className="mr-1.5 h-4 w-4" /> Save
+          </Button>
+          <Button className="gradient-primary font-bold" onClick={() => setAddOpen(true)}>
+            <Plus className="mr-1.5 h-4 w-4" /> Add stock
+          </Button>
         </div>
       </div>
 
       {/* legs */}
       {legs.length === 0 ? (
-        <EmptyState icon="box" title="Your basket is empty" body="Add 2+ stocks with quantities and sides — e.g. BUY 10 RELIANCE + BUY 5 TCS + SELL 20 ITC — then execute the whole basket at real-time prices." action={<Button className="gradient-primary font-bold text-white" onClick={() => setAddOpen(true)}>Add your first stock</Button>} />
+        <EmptyState
+          icon="box"
+          title="Your basket is empty"
+          body="Add 2+ stocks with quantities and sides — e.g. BUY 10 RELIANCE + BUY 5 TCS + SELL 20 ITC — then execute the whole basket at real-time prices."
+          action={<Button className="gradient-primary font-bold" onClick={() => setAddOpen(true)}>Add your first stock</Button>}
+        />
       ) : (
         <div className="glass overflow-hidden rounded-2xl">
-          <table className="w-full text-sm">
-            <thead><tr className="border-b border-border text-left text-[11px] uppercase tracking-wide text-muted-foreground">
-              <th className="py-2.5 pl-4 pr-2 font-semibold">Stock</th>
-              <th className="px-2 py-2.5 text-right font-semibold">LTP</th>
-              <th className="px-2 py-2.5 text-right font-semibold">Side</th>
-              <th className="px-2 py-2.5 text-right font-semibold">Qty</th>
-              <th className="px-2 py-2.5 text-right font-semibold">Value</th>
-              <th className="py-2.5 pr-4 text-right"></th>
-            </tr></thead>
-            <tbody>
-              {legs.map((l, i) => {
-                const p = priceOf(l.symbol)
-                return (
-                  <tr key={`${l.symbol}-${i}`} className="border-b border-border/60 last:border-0">
-                    <td className="py-2.5 pl-4 pr-2">
-                      <div className="flex items-center gap-2.5">
-                        <CompanyLogo symbol={l.symbol} name={l.name} size={28} />
-                        <div className="min-w-0"><p className="font-semibold">{prettySymbol(l.symbol)}</p><p className="truncate text-[11px] text-muted-foreground">{l.name}</p></div>
-                      </div>
-                    </td>
-                    <td className="px-2 py-2.5 text-right"><PriceCell value={p} /></td>
-                    <td className="px-2 py-2.5 text-right"><span className={cn('rounded px-1.5 py-0.5 text-[10px] font-bold', l.side === 'BUY' ? 'bg-up/15 text-up' : 'bg-down/15 text-down')}>{l.side}</span></td>
-                    <td className="num px-2 py-2.5 text-right">{l.qty}</td>
-                    <td className="num px-2 py-2.5 text-right">{p ? `₹${formatINR(p * l.qty)}` : '—'}</td>
-                    <td className="py-2.5 pr-4 text-right">
-                      <button onClick={() => setLegs(ls => ls.filter((_, j) => j !== i))} className="rounded-md p-1.5 text-muted-foreground hover:bg-down/10 hover:text-down" aria-label="remove"><Trash2 className="h-3.5 w-3.5" /></button>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+          <div className="nice-scroll overflow-x-auto">
+            <table className="w-full min-w-[540px] text-sm">
+              <thead className="bg-muted/50">
+                <tr className="border-b border-border text-left text-xs font-semibold text-muted-foreground">
+                  <th className="py-2.5 pl-4 pr-2">Stock</th>
+                  <th className="px-2 py-2.5 text-right">LTP</th>
+                  <th className="px-2 py-2.5 text-right">Side</th>
+                  <th className="px-2 py-2.5 text-right">Qty</th>
+                  <th className="px-2 py-2.5 text-right">Value</th>
+                  <th className="py-2.5 pr-4 text-right"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {legs.map((l, i) => {
+                  const p = priceOf(l.symbol)
+                  return (
+                    <tr key={`${l.symbol}-${i}`} className="border-b border-border/60 last:border-0">
+                      <td className="py-2.5 pl-4 pr-2">
+                        <div className="flex items-center gap-2.5">
+                          <CompanyLogo symbol={l.symbol} name={l.name} size={28} />
+                          <div className="min-w-0">
+                            <p className="font-semibold">{prettySymbol(l.symbol)}</p>
+                            <p className="truncate text-xs text-muted-foreground">{l.name}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-2 py-2.5 text-right"><PriceCell value={p} /></td>
+                      <td className="px-2 py-2.5 text-right">
+                        <span className={cn('rounded px-2 py-0.5 text-xs font-bold', l.side === 'BUY' ? 'bg-up/15 text-up' : 'bg-down/15 text-down')}>
+                          {l.side}
+                        </span>
+                      </td>
+                      <td className="num px-2 py-2.5 text-right">{l.qty}</td>
+                      <td className="num px-2 py-2.5 text-right">{p ? `₹${formatINR(p * l.qty)}` : '—'}</td>
+                      <td className="py-2.5 pr-4 text-right">
+                        <button onClick={() => setLegs(ls => ls.filter((_, j) => j !== i))} className="rounded-md p-1.5 text-muted-foreground hover:bg-down/10 hover:text-down" aria-label="remove">
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
             <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs">
               <span className="text-muted-foreground">Buy value <b className="num text-foreground">₹{formatINR(estimate.buyValue)}</b></span>
               <span className="text-muted-foreground">Est. charges <b className="num text-foreground">₹{estimate.charges.toFixed(2)}</b></span>
               <span className="text-muted-foreground">Margin needed <b className="num text-foreground">₹{formatINR(estimate.margin)}</b></span>
-              <span className={cn('text-muted-foreground', estimate.margin > cash && 'text-down')}>Available <b className="num">₹{formatINR(cash)}</b></span>
+              <span className={cn('text-muted-foreground', estimate.margin > cash && 'font-semibold text-down')}>Available <b className="num">₹{formatINR(cash)}</b></span>
             </div>
-            <Button onClick={fire} disabled={busy || estimate.margin > cash} className="gradient-primary px-5 font-bold text-white">
+            <Button onClick={fire} disabled={busy || estimate.margin > cash} className="gradient-primary px-5 font-bold">
               {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Rocket className="mr-1.5 h-4 w-4" />} Execute basket ({legs.length} legs)
             </Button>
           </div>
@@ -195,17 +228,21 @@ export function BasketView() {
       {/* saved baskets */}
       {saved.length > 0 && (
         <div>
-          <h3 className="mb-2 flex items-center gap-2 text-sm font-bold"><FolderOpen className="h-4 w-4 text-primary" /> Saved baskets</h3>
+          <h3 className="mb-2 flex items-center gap-2 text-sm font-bold">
+            <FolderOpen className="h-4 w-4 text-[#007556] dark:text-primary" /> Saved baskets
+          </h3>
           <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
             {saved.map(b => (
               <div key={b.id} className="glass glass-hover rounded-2xl p-4">
                 <div className="flex items-center justify-between">
                   <p className="font-bold">{b.name}</p>
-                  <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{b.legs.length} legs</span>
+                  <span className="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">{b.legs.length} legs</span>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1">
                   {b.legs.map((l, i) => (
-                    <span key={i} className={cn('rounded px-1.5 py-0.5 text-[10px] font-bold', l.side === 'BUY' ? 'bg-up/15 text-up' : 'bg-down/15 text-down')}>{l.side} {l.qty} {prettySymbol(l.symbol)}</span>
+                    <span key={i} className={cn('rounded px-2 py-0.5 text-xs font-bold', l.side === 'BUY' ? 'bg-up/15 text-up' : 'bg-down/15 text-down')}>
+                      {l.side} {l.qty} {prettySymbol(l.symbol)}
+                    </span>
                   ))}
                 </div>
                 <div className="mt-3 flex gap-2">
@@ -218,22 +255,28 @@ export function BasketView() {
         </div>
       )}
 
-      {/* add leg dialog */}
       <AddLegDialog open={addOpen} onClose={() => setAddOpen(false)} onAdd={(leg) => setLegs(ls => [...ls, leg])} />
 
-      {/* save dialog */}
       <Dialog open={saveOpen} onOpenChange={setSaveOpen}>
         <DialogContent className="border-border bg-popover/97 sm:max-w-xs">
-          <DialogHeader><DialogTitle>Save basket</DialogTitle><DialogDescription className="text-xs">Baskets persist on this device and load in one click.</DialogDescription></DialogHeader>
+          <DialogHeader>
+            <DialogTitle>Save basket</DialogTitle>
+            <DialogDescription className="text-xs">Baskets persist on this device and load in one click.</DialogDescription>
+          </DialogHeader>
           <Input autoFocus value={saveName} onChange={e => setSaveName(e.target.value)} placeholder="e.g. Banking breakout" className="border-border bg-muted" />
           <DialogFooter>
-            <Button className="gradient-primary w-full font-bold text-white" onClick={() => {
-              if (!saveName.trim()) { toast.error('Give the basket a name'); return }
-              const b: SavedBasket = { id: `bk-${Date.now()}`, name: saveName.trim(), legs, createdAt: Date.now() }
-              const next = [b, ...saved]; setSaved(next); saveBaskets(next)
-              setSaveName(''); setSaveOpen(false)
-              toast.success('Basket saved')
-            }}><Layers3 className="mr-1.5 h-4 w-4" /> Save basket</Button>
+            <Button
+              className="gradient-primary w-full font-bold"
+              onClick={() => {
+                if (!saveName.trim()) { toast.error('Give the basket a name'); return }
+                const b: SavedBasket = { id: `bk-${Date.now()}`, name: saveName.trim(), legs, createdAt: Date.now() }
+                const next = [b, ...saved]; setSaved(next); saveBaskets(next)
+                setSaveName(''); setSaveOpen(false)
+                toast.success('Basket saved')
+              }}
+            >
+              <Layers3 className="mr-1.5 h-4 w-4" /> Save basket
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -263,21 +306,28 @@ function AddLegDialog({ open, onClose, onAdd }: { open: boolean; onClose: () => 
               {search.results.map(r => (
                 <button key={r.symbol} onClick={() => { setSelected({ symbol: r.symbol, name: r.name }); setQ('') }} className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left hover:bg-muted/70">
                   <CompanyLogo symbol={r.symbol} name={r.name} size={24} />
-                  <div><p className="text-sm font-semibold">{prettySymbol(r.symbol)}</p><p className="truncate text-[11px] text-muted-foreground">{r.name}</p></div>
+                  <div><p className="text-sm font-semibold">{prettySymbol(r.symbol)}</p><p className="truncate text-xs text-muted-foreground">{r.name}</p></div>
                 </button>
               ))}
             </div>
           )}
           {selected && (
             <>
-              <div className="flex items-center gap-3 rounded-xl border border-border bg-black/20 px-3 py-2.5">
+              <div className="flex items-center gap-3 rounded-xl border border-border bg-muted/50 px-3 py-2.5">
                 <CompanyLogo symbol={selected.symbol} name={selected.name} size={32} />
-                <div><p className="font-bold">{prettySymbol(selected.symbol)}</p><p className="text-[11px] text-muted-foreground">{selected.name}</p></div>
+                <div><p className="font-bold">{prettySymbol(selected.symbol)}</p><p className="text-xs text-muted-foreground">{selected.name}</p></div>
               </div>
-              <div className="relative grid grid-cols-2 rounded-xl border border-border bg-black/30 p-1">
+              <div className="relative grid grid-cols-2 rounded-xl border border-border bg-muted/70 p-1">
                 {(['BUY', 'SELL'] as const).map(s => (
-                  <button key={s} onClick={() => setSide(s)} className={cn('relative z-10 rounded-lg py-2 text-sm font-bold', side === s ? 'text-foreground' : 'text-muted-foreground')}>
-                    {side === s && <span className={cn('absolute inset-0 -z-10 rounded-lg', s === 'BUY' ? 'bg-up/80' : 'bg-down/80')} />}
+                  <button
+                    key={s}
+                    onClick={() => setSide(s)}
+                    className={cn(
+                      'relative z-10 rounded-lg py-2 text-sm font-bold transition-colors',
+                      side === s ? (s === 'BUY' ? 'text-[#042016]' : 'text-white') : 'text-muted-foreground hover:text-foreground'
+                    )}
+                  >
+                    {side === s && <span className={cn('absolute inset-0 -z-10 rounded-lg shadow-sm', s === 'BUY' ? 'bg-primary' : 'bg-rose-600')} />}
                     {s}
                   </button>
                 ))}
@@ -286,7 +336,7 @@ function AddLegDialog({ open, onClose, onAdd }: { open: boolean; onClose: () => 
                 <Label className="text-xs">Quantity</Label>
                 <Input type="number" min={1} value={qty} onChange={e => setQty(Math.max(1, Number(e.target.value) || 1))} className="num border-border bg-muted" />
               </div>
-              <Button className="gradient-primary w-full font-bold text-white" onClick={() => { onAdd({ symbol: selected.symbol, name: selected.name, side, qty }); setSelected(null); setQ(''); onClose() }}>
+              <Button className="gradient-primary w-full font-bold" onClick={() => { onAdd({ symbol: selected.symbol, name: selected.name, side, qty }); setSelected(null); setQ(''); onClose() }}>
                 Add to basket
               </Button>
             </>

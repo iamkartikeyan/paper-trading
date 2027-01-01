@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { ok, fail } from '@/lib/server/api-helpers'
 import { engineGetIndices, EngineUnavailableError } from '@/lib/server/internal-client'
+import { getLiveQuotesDirect } from '@/lib/server/market-data'
 import { INDEX_META } from '@shared/universe'
 import SEED from '@/lib/seed-snapshot.json'
 
@@ -44,6 +45,24 @@ export async function GET(req: NextRequest) {
     }
   } catch (err) {
     if (!(err instanceof EngineUnavailableError)) return fail(502, 'UPSTREAM', 'Market data provider unreachable')
+  }
+
+  // Serverless direct Yahoo fallback before stale seed snapshot
+  try {
+    const direct = await getLiveQuotesDirect(['^NSEI', '^BSESN', '^NSEBANK'])
+    if (direct.length > 0) {
+      return ok({
+        indices: direct.map(i => ({
+          ...normIndex(i),
+          label: INDEX_META[i.symbol]?.label ?? i.symbol,
+          short: INDEX_META[i.symbol]?.short ?? i.symbol,
+        })),
+        quality: 'LIVE',
+        layer: 'yahoo-direct',
+      })
+    }
+  } catch {
+    /* fallback to bundled snapshot below */
   }
 
   const seedIndices = ((SEED as any).indices ?? []).map((i: any) => ({

@@ -11,18 +11,18 @@
  * Symbols are canonicalised ("RELIANCE.NS" → "RELIANCE") before lookup.
  */
 import { useState } from 'react'
-import { LOGO_DOMAINS, brandClass, companyKey, logoSlug } from '@shared/logo-domains'
+import { brandClass, companyKey, logoSlug } from '@shared/logo-domains'
 import { cn } from '@/lib/utils'
 
 function initialsFor(symbol: string, name?: string): string {
-  const clean = (name ?? '').replace(/[^A-Za-z ]/g, ' ').trim()
-  const words = clean.split(/\s+/).filter(w => w.length > 1 && !/^(Ltd|LLP|The|India|of|And|Industries|Company|Corporation|International|Enterprises)$/i.test(w))
+  const clean = (name ?? '').replace(/[^A-Za-z0-9 ]/g, ' ').trim()
+  const words = clean.split(/\s+/).filter(w => w.length > 0 && !/^(Ltd|Limited|LLP|The|India|of|And|Industries|Company|Corporation|International|Enterprises)$/i.test(w))
   if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase()
-  const base = companyKey(symbol).replace(/[^A-Z0-9]/g, '')
+  const base = (words[0] || companyKey(symbol)).replace(/[^A-Z0-9]/g, '')
   return base.slice(0, 2).toUpperCase()
 }
 
-type Stage = 'local' | 'cdn' | 'monogram'
+type Stage = 'local' | 'monogram'
 
 export function CompanyLogo({
   symbol,
@@ -37,10 +37,9 @@ export function CompanyLogo({
   className?: string
   rounded?: string
 }) {
-  const [stage, setStage] = useState<Stage>('local')
   const key = companyKey(symbol)
   const slug = logoSlug(key)
-  const domain = LOGO_DOMAINS[key]
+  const [stage, setStage] = useState<Stage>(() => (symbol.startsWith('^') ? 'monogram' : 'local'))
   const initials = initialsFor(symbol, name)
 
   // 1 — local logo pack
@@ -53,31 +52,14 @@ export function CompanyLogo({
         height={size}
         loading="lazy"
         decoding="async"
-        onError={() => setStage(domain ? 'cdn' : 'monogram')}
-        className={cn('shrink-0 bg-white object-contain ring-1 ring-border/60 dark:bg-[#1e2126]', rounded, className)}
-        style={{ width: size, height: size }}
-      />
-    )
-  }
-
-  // 2 — Clearbit CDN (real corporate logo, works on the public internet)
-  if (stage === 'cdn' && domain) {
-    return (
-      <img
-        src={`https://logo.clearbit.com/${domain}?size=128`}
-        alt={`${name ?? key} logo`}
-        width={size}
-        height={size}
-        loading="lazy"
-        decoding="async"
         onError={() => setStage('monogram')}
-        className={cn('shrink-0 bg-white object-contain shadow-sm ring-1 ring-border/60 dark:bg-white/90', rounded, className)}
+        className={cn('shrink-0 bg-white object-contain p-[2px] ring-1 ring-border/70 dark:bg-white', rounded, className)}
         style={{ width: size, height: size }}
       />
     )
   }
 
-  // 3 — branded monogram (final fallback)
+  // 2 — branded monogram (clean fallback whenever local PNG is unavailable)
   return (
     <span
       role="img"
@@ -88,7 +70,7 @@ export function CompanyLogo({
         rounded,
         className
       )}
-      style={{ width: size, height: size, fontSize: Math.max(9, size * 0.36) }}
+      style={{ width: size, height: size, fontSize: Math.max(11, Math.round(size * 0.42)) }}
     >
       {initials}
     </span>

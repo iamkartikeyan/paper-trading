@@ -3,10 +3,11 @@ import { z } from 'zod'
 import { db } from '@/lib/db'
 import { ok, fail, requireAuth, parseBody } from '@/lib/server/api-helpers'
 import { validateOrderDraft, dec, type QuoteSnapshot } from '@engine/engine'
-import { computeReservedSellQty } from '@/lib/server/execution-repository'
+import { computeReservedSellQty, executeOrderWithQuote, openPendingOrder } from '@/lib/server/execution-repository'
 import { engineGetQuotes, engineExecuteOrder, engineRefreshSymbols, EngineUnavailableError } from '@/lib/server/internal-client'
 import { getMarketStatusForSymbol } from '@shared/market-hours'
-import { ensureInstrument } from '@/lib/server/market-data'
+import { COMPANY_MAP, ETF_MAP } from '@shared/instruments-data'
+import { ensureInstrument, getLiveQuotesDirect } from '@/lib/server/market-data'
 
 const createSchema = z.object({
   symbol: z.string().min(1).max(20),
@@ -66,16 +67,18 @@ export async function POST(req: NextRequest) {
   const portfolio = user.portfolios[0]
 
   // symbol must be a real, resolvable instrument (metadata only — never price data)
-  const known = await ensureInstrument(draft.symbol)
+  const known = (await ensureInstrument(draft.symbol)) || COMPANY_MAP.has(draft.symbol) || ETF_MAP.has(draft.symbol)
 
-  // live quote from the engine cache (fresh, provenance-stamped)
+  // live quote from the engine cache, or direct Yahoo Finance fallback on serverless hosts
   let quote: QuoteSnapshot | null = null
   try {
     const { ticks } = await engineGetQuotes([draft.symbol])
     const t = ticks[0]
     if (t) quote = { symbol: t.symbol, ltp: String(t.ltp), ts: t.ts, receivedAt: t.receivedAt, source: t.source }
   } catch {
-    // engine unreachable — orders can still be queued; validation below handles it
+    const direct = await getLiveQuotesDirect([draft.symbol]).catch(() => [])
+    const t = direct[0]
+    if (t) quote = { symbol: t.symbol, ltp: String(t.ltp), ts: t.ts, receivedAt: Date.now(), source: t.source ?? 'yahoo:direct' }
   }
 
   // holdings + reserved sell quantity for short-sell protection
@@ -137,7 +140,19 @@ export async function POST(req: NextRequest) {
     try {
       execution = await engineExecuteOrder(order.id)
     } catch (err) {
-      engineError = err instanceof EngineUnavailableError ? 'Trading engine momentarily unavailable — order queued for execution' : (err as Error).message
+      if (err instanceof EngineUnavailableError && quote) {
+        try {
+          if (draft.type === 'MARKET') {
+            await executeOrderWithQuote(order.id, { ...quote, receivedAt: Date.now() })
+          } else {
+            await openPendingOrder(order.id)
+          }
+        } catch {
+          engineError = 'Trading engine momentarily unavailable — order queued for execution'
+        }
+      } else {
+        engineError = err instanceof EngineUnavailableError ? 'Trading engine momentarily unavailable — order queued for execution' : (err as Error).message
+      }
     }
   }
 

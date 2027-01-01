@@ -68,50 +68,71 @@ export function PriceCell({
   )
 }
 
-/** Change pill: +₹12.34 (+0.90%) colored green/red. */
-export function ChangePill({ change, changePct, className, currency = 'INR' }: { change: number | string | null; changePct: number | string | null; className?: string; currency?: 'INR' | 'USD' }) {
+/** Change pill: ▲ +₹12.34 (+0.90%) colored green/red with high-contrast weight. */
+export function ChangePill({ change, changePct, className, currency = 'INR', showArrow = true }: { change: number | string | null; changePct: number | string | null; className?: string; currency?: 'INR' | 'USD' | 'NONE'; showArrow?: boolean }) {
   const c = numOrNull(change)
   const cp = numOrNull(changePct)
   if (c == null && cp == null) return <span className={cn('num text-muted-foreground text-xs', className)}>—</span>
-  const up = (cp ?? 0) >= 0
+  const flat = Math.abs(cp ?? c ?? 0) < 0.005
+  const up = (cp ?? c ?? 0) > 0.005
+  const colorCls = flat ? 'text-muted-foreground' : up ? 'text-up' : 'text-down'
+  const arrow = showArrow && !flat ? (up ? '▲ ' : '▼ ') : ''
+  const pctStr = cp != null ? (flat ? '0.00%' : `${up ? '+' : ''}${cp.toFixed(2)}%`) : ''
+  const deltaStr = c != null && !flat
+    ? `${c < 0 ? '-' : '+'}${currency === 'INR' ? `₹${formatINR(Math.abs(c))}` : currency === 'USD' ? `$${Math.abs(c).toFixed(2)}` : Math.abs(c).toFixed(2)} `
+    : ''
   return (
-    <span className={cn('num text-xs font-medium', up ? 'text-up' : 'text-down', className)}>
-      {c != null ? `${up ? '+' : ''}${currency === 'INR' ? `₹${formatINR(c)}` : `$${c.toFixed(2)}`} ` : ''}
-      {cp != null ? `(${up ? '+' : ''}${cp.toFixed(2)}%)` : ''}
+    <span className={cn('num text-xs font-semibold', colorCls, className)}>
+      {arrow}
+      {deltaStr}
+      {cp != null ? (c != null && !flat ? `(${pctStr})` : pctStr) : ''}
     </span>
   )
 }
 
-/** Inline SVG sparkline (used on the dashboard portfolio card). */
-export function Sparkline({ data, width = 220, height = 56, className }: { data: number[]; width?: number; height?: number; className?: string }) {
+/** Responsive inline SVG sparkline with centered baseline when flat. */
+export function Sparkline({ data, width = 560, height = 96, className }: { data: number[]; width?: number; height?: number; className?: string }) {
   if (data.length < 2) {
     return (
-      <div className={cn('flex items-center justify-center text-xs text-muted-foreground', className)} style={{ width, height }}>
-        collecting data…
+      <div className={cn('flex items-center justify-center text-xs text-muted-foreground', className)} style={{ height }}>
+        Collecting snapshot history…
       </div>
     )
   }
   const min = Math.min(...data)
   const max = Math.max(...data)
-  const range = max - min || 1
+  const isFlat = max - min < 0.01
+  const range = isFlat ? 1 : max - min
   const step = width / (data.length - 1)
-  const pts = data.map((v, i) => `${(i * step).toFixed(1)},${(height - 4 - ((v - min) / range) * (height - 8)).toFixed(1)}`)
+  const pts = data.map((v, i) => {
+    const y = isFlat ? height / 2 : height - 8 - ((v - min) / range) * (height - 16)
+    return `${(i * step).toFixed(1)},${y.toFixed(1)}`
+  })
   const up = data[data.length - 1] >= data[0]
-  const stroke = up ? '#10b981' : '#ef4444'
+  const stroke = up ? '#10b981' : '#f87171'
   return (
-    <svg width={width} height={height} className={className} role="img" aria-label="portfolio value sparkline">
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio="none"
+      className={cn('w-full', className)}
+      style={{ height }}
+      role="img"
+      aria-label="portfolio value chart"
+    >
+      <line x1="0" y1={height / 2} x2={width} y2={height / 2} stroke="currentColor" strokeOpacity="0.12" strokeDasharray="4 4" />
+      <polygon points={`0,${height} ${pts.join(' ')} ${width},${height}`} fill={stroke} opacity="0.09" />
       <motion.polyline
         initial={{ pathLength: 0 }}
         animate={{ pathLength: 1 }}
-        transition={{ duration: 1, ease: 'easeOut' }}
+        transition={{ duration: 0.7, ease: 'easeOut' }}
         points={pts.join(' ')}
         fill="none"
         stroke={stroke}
-        strokeWidth="2"
+        strokeWidth="2.2"
+        vectorEffect="non-scaling-stroke"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <polygon points={`0,${height} ${pts.join(' ')} ${width},${height}`} fill={stroke} opacity="0.08" />
     </svg>
   )
 }
@@ -206,7 +227,7 @@ export function EmptyState({ title, body, action, icon = 'chart' }: { title: str
     <motion.div
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
-      className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border py-12 text-center"
+      className="flex flex-col items-center justify-center gap-3 py-10 text-center"
     >
       <motion.svg
         width="44"

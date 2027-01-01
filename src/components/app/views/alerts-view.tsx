@@ -126,7 +126,7 @@ export function AlertsView() {
       {alertTriggers.length > 0 && (
         <div className="space-y-1.5">
           {alertTriggers.slice(0, 3).map(a => (
-            <div key={a.id} className="flex items-center gap-2.5 rounded-xl border border-amber-400/25 bg-amber-400/10 px-4 py-2.5 text-sm text-amber-200">
+            <div key={a.id} className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-800 dark:border-amber-400/25 dark:text-amber-200">
               <BellRing className="h-4 w-4 shrink-0" />
               <span className="font-medium">{prettySymbol(a.symbol)}</span> {a.condition === 'ABOVE' ? 'crossed above' : 'fell below'} ₹{a.price} — live at ₹{Number(a.ltp).toFixed(2)}
             </div>

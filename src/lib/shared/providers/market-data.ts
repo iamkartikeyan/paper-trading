@@ -10,7 +10,7 @@
  * throw — they never fabricate, interpolate or cache-invent values.
  */
 
-export type TimeframeKey = '1m' | '5m' | '15m' | '30m' | '1H' | '1D' | '1W' | '1M'
+export type TimeframeKey = '1m' | '5m' | '15m' | '30m' | '1H' | '1D' | '1W' | '1M' | '1Y' | '50Y'
 
 export interface ProviderQuote {
   symbol: string
@@ -55,6 +55,39 @@ export interface ProviderSearchResult {
   industry?: string
 }
 
+export interface ProviderCompanySummary {
+  description: string | null
+  website: string | null
+  employees: number | null
+  currency: string
+  marketCap: number | null
+  pe: number | null
+  pb: number | null
+  eps: number | null
+  bookValue: number | null
+  beta: number | null
+  dividendYieldPct: number | null
+  roePct: number | null
+  roaPct: number | null
+  debtToEquity: number | null
+  profitMarginPct: number | null
+  ebitdaMarginPct: number | null
+  revenueTotal: number | null
+  promotersPct: number | null
+  institutionsPct: number | null
+  institutionsCount: number | null
+  analystTrend: {
+    strongBuy: number
+    buy: number
+    hold: number
+    sell: number
+    strongSell: number
+  } | null
+  targetMeanPrice: number | null
+  annualIncome: Array<{ period: string; revenue: number; netIncome: number | null; marginPct: number | null }>
+  quarterlyIncome: Array<{ period: string; revenue: number; netIncome: number | null; marginPct: number | null }>
+}
+
 export class ProviderError extends Error {
   constructor(
     message: string,
@@ -71,16 +104,18 @@ export interface MarketDataProvider {
   search(query: string): Promise<ProviderSearchResult[]>
 }
 
-/** Yahoo timeframe → (interval, range). Intraday ranges are the maximum Yahoo genuinely serves. */
+/** Yahoo timeframe → (interval, range). Each tab maps cleanly to its own interval & range. */
 export const TIMEFRAME_MAP: Record<TimeframeKey, { interval: string; range: string; label: string }> = {
-  '1m': { interval: '1m', range: '5d', label: '5 days of 1-minute candles' },
-  '5m': { interval: '5m', range: '1mo', label: '1 month of 5-minute candles' },
-  '15m': { interval: '15m', range: '1mo', label: '1 month of 15-minute candles' },
-  '30m': { interval: '30m', range: '1mo', label: '1 month of 30-minute candles' },
-  '1H': { interval: '60m', range: '3mo', label: '3 months of hourly candles' },
-  '1D': { interval: '1d', range: '1y', label: '1 year of daily candles' },
-  '1W': { interval: '1wk', range: '2y', label: '2 years of weekly candles' },
-  '1M': { interval: '1mo', range: '5y', label: '5 years of monthly candles' },
+  '1m': { interval: '1m', range: '1d', label: 'Today (1m)' },
+  '5m': { interval: '5m', range: '5d', label: '5 days (5m)' },
+  '15m': { interval: '15m', range: '1mo', label: '1 month (15m)' },
+  '30m': { interval: '30m', range: '1mo', label: '1 month (30m)' },
+  '1H': { interval: '60m', range: '3mo', label: '3 months (1H)' },
+  '1D': { interval: '1d', range: '1y', label: '1 year (1D)' },
+  '1W': { interval: '1wk', range: '5y', label: '5 years (1W)' },
+  '1M': { interval: '1mo', range: 'max', label: 'All (1M)' },
+  '1Y': { interval: '1mo', range: 'max', label: 'All (1Y)' },
+  '50Y': { interval: '1mo', range: 'max', label: '50 years (monthly)' },
 }
 
 const UA =
@@ -105,6 +140,14 @@ async function fetchJSON(url: string, init?: RequestInit): Promise<any> {
 // ---------------------------------------------------------------------------
 // Yahoo Finance (default) — real-time NSE quotes via cookie+crumb session
 // ---------------------------------------------------------------------------
+
+const YAHOO_ALIAS: Record<string, string> = {
+  'ZOMATO.NS': 'ETERNAL.NS',
+  'TATAMOTORS.NS': 'TMPV.NS',
+}
+const YAHOO_REVERSE: Record<string, string> = Object.fromEntries(
+  Object.entries(YAHOO_ALIAS).map(([k, v]) => [v, k])
+)
 
 export class YahooFinanceProvider implements MarketDataProvider {
   readonly name = 'yahoo'
@@ -146,32 +189,34 @@ export class YahooFinanceProvider implements MarketDataProvider {
 
   async getQuotes(symbols: string[]): Promise<ProviderQuote[]> {
     if (symbols.length === 0) return []
-    // Primary path: v7 batch quote (one request for all symbols, needs crumb).
-    // If the crumb endpoint is rate-limited, switch to the v8 chart-meta path
-    // (no crumb needed) until the cooldown passes. Both return REAL data only.
+    const mapped = symbols.map(s => YAHOO_ALIAS[s] ?? s)
     const crumbBlocked = Date.now() < this.crumbBlockedUntil
-    if (!crumbBlocked) {
-      try {
-        return await this.getQuotesViaV7(symbols)
-      } catch (err) {
-        if (err instanceof ProviderError && (err.code === 'RATE_LIMIT' || err.code === 'AUTH')) {
-          this.crumbBlockedUntil = Date.now() + 10 * 60 * 1000
-          console.warn('[yahoo] crumb path unavailable — using chart-meta fallback for 10 min')
-          return await this.getQuotesViaChart(symbols)
+    const raw = await (async () => {
+      if (!crumbBlocked) {
+        try {
+          return await this.getQuotesViaV7(mapped)
+        } catch (err) {
+          if (err instanceof ProviderError && (err.code === 'RATE_LIMIT' || err.code === 'AUTH')) {
+            this.crumbBlockedUntil = Date.now() + 10 * 60 * 1000
+            console.warn('[yahoo] crumb path unavailable — using chart-meta fallback for 10 min')
+            return await this.getQuotesViaChart(mapped)
+          }
+          throw err
         }
-        throw err
       }
-    }
-    return await this.getQuotesViaChart(symbols)
+      return await this.getQuotesViaChart(mapped)
+    })()
+    return raw.map(q => ({ ...q, symbol: YAHOO_REVERSE[q.symbol] ?? q.symbol }))
   }
 
   private async getQuotesViaV7(symbols: string[]): Promise<ProviderQuote[]> {
-    const out: ProviderQuote[] = []
-    // chunk to keep URLs reasonable
-    for (let i = 0; i < symbols.length; i += 40) {
-      const chunk = symbols.slice(i, i + 40)
+    const chunks: string[][] = []
+    for (let i = 0; i < symbols.length; i += 60) {
+      chunks.push(symbols.slice(i, i + 60))
+    }
+
+    const fetchChunk = async (chunk: string[]): Promise<ProviderQuote[]> => {
       let attempt = 0
-      // retry with fresh session on AUTH errors
       while (true) {
         attempt++
         const { cookie, crumb } = await this.ensureSession()
@@ -181,9 +226,10 @@ export class YahooFinanceProvider implements MarketDataProvider {
           const data = await fetchJSON(url, { headers: { Cookie: cookie } })
           const result = data?.quoteResponse?.result
           if (!Array.isArray(result)) throw new ProviderError('Malformed quote response', 'UPSTREAM')
+          const rows: ProviderQuote[] = []
           for (const q of result) {
             if (typeof q?.regularMarketPrice !== 'number') continue
-            out.push({
+            rows.push({
               symbol: q.symbol,
               ltp: q.regularMarketPrice,
               change: q.regularMarketChange ?? 0,
@@ -207,19 +253,23 @@ export class YahooFinanceProvider implements MarketDataProvider {
               ask: q.ask,
             })
           }
-          break
+          return rows
         } catch (err) {
           if (err instanceof ProviderError && err.code === 'AUTH' && attempt < 3) {
             this.cookie = null
             this.crumb = null
-            await new Promise(r => setTimeout(r, 1500 * attempt)) // gentle session retry
+            await new Promise(r => setTimeout(r, 800 * attempt))
             continue
           }
           throw err
         }
       }
     }
-    return out
+
+    // Ensure session once so parallel chunks share the same cookie/crumb without racing refreshSession()
+    await this.ensureSession()
+    const batches = await Promise.all(chunks.map(fetchChunk))
+    return batches.flat()
   }
 
   /**
@@ -271,6 +321,7 @@ export class YahooFinanceProvider implements MarketDataProvider {
 
   async getCandles(symbol: string, timeframe: TimeframeKey): Promise<ProviderCandle[]> {
     const { interval, range } = TIMEFRAME_MAP[timeframe]
+    const aliased = YAHOO_ALIAS[symbol] ?? symbol
     const fetchChart = async (sym: string) => {
       const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=${range}&interval=${interval}&includePrePost=false`
       const data = await fetchJSON(url)
@@ -287,14 +338,29 @@ export class YahooFinanceProvider implements MarketDataProvider {
         if (o == null || h == null || l == null || c == null) continue
         candles.push({ time: timestamps[i] * 1000, open: o, high: h, low: l, close: c, volume: q.volume?.[i] ?? 0 })
       }
-      return candles
+      if (timeframe !== '1Y') return candles
+      // Aggregate monthly candles into calendar-year OHLCV candles for 1Y
+      const byYear = new Map<number, ProviderCandle>()
+      for (const c of candles) {
+        const yr = new Date(c.time).getUTCFullYear()
+        const existing = byYear.get(yr)
+        if (!existing) {
+          byYear.set(yr, { time: Date.UTC(yr, 0, 1), open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume })
+        } else {
+          existing.high = Math.max(existing.high, c.high)
+          existing.low = Math.min(existing.low, c.low)
+          existing.close = c.close
+          existing.volume += c.volume
+        }
+      }
+      return Array.from(byYear.values()).sort((a, b) => a.time - b.time)
     }
 
     // Canonical symbol for Yahoo: bare NSE tickers ("RELIANCE") must carry the
     // ".NS" suffix ("RELIANCE.NS") or Yahoo answers 404. Indices (^…) and FX
     // (=X) pass through; US tickers have no suffix.
-    const bare = !/[\^.=]/.test(symbol) && !/\.(NS|BO)$/i.test(symbol)
-    const candidates = bare ? [symbol, `${symbol}.NS`, `${symbol}.BO`] : [symbol]
+    const bare = !/[\^.=]/.test(aliased) && !/\.(NS|BO)$/i.test(aliased)
+    const candidates = bare ? [aliased, `${aliased}.NS`, `${aliased}.BO`] : [aliased]
 
     let lastErr: unknown = null
     for (const sym of candidates) {
@@ -323,6 +389,94 @@ export class YahooFinanceProvider implements MarketDataProvider {
         sector: q.sector,
         industry: q.industry,
       }))
+  }
+
+  async getCompanySummary(symbol: string): Promise<ProviderCompanySummary | null> {
+    if (!symbol || symbol.startsWith('^')) return null
+    const aliased = YAHOO_ALIAS[symbol] ?? symbol
+    const modules = 'assetProfile,financialData,defaultKeyStatistics,summaryDetail,majorHoldersBreakdown,recommendationTrend,incomeStatementHistory,incomeStatementHistoryQuarterly'
+
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const { cookie, crumb } = await this.ensureSession()
+        const url = `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(aliased)}?modules=${modules}&crumb=${encodeURIComponent(crumb)}`
+        const data = await fetchJSON(url, { headers: { Cookie: cookie } })
+        const r = data?.quoteSummary?.result?.[0]
+        if (!r) return null
+
+        const sd = r.summaryDetail ?? {}
+        const ks = r.defaultKeyStatistics ?? {}
+        const fd = r.financialData ?? {}
+        const ap = r.assetProfile ?? {}
+        const mh = r.majorHoldersBreakdown ?? {}
+        const rec = r.recommendationTrend?.trend?.[0]
+
+        const rawNum = (obj: any): number | null => {
+          const v = obj?.raw
+          return typeof v === 'number' && Number.isFinite(v) ? v : null
+        }
+
+        const mapIncome = (rows: any[]) =>
+          (Array.isArray(rows) ? rows : [])
+            .map(row => {
+              const rev = rawNum(row?.totalRevenue)
+              const ni = rawNum(row?.netIncome)
+              const fmtDate = typeof row?.endDate?.fmt === 'string' ? row.endDate.fmt : ''
+              if (rev == null || rev <= 0 || !fmtDate) return null
+              const yr = fmtDate.slice(0, 4)
+              const mo = fmtDate.slice(5, 7)
+              const period = `${yr}-${mo}`
+              const marginPct = ni != null ? Math.round((ni / rev) * 1000) / 10 : null
+              return { period, revenue: rev, netIncome: ni, marginPct }
+            })
+            .filter((x): x is NonNullable<typeof x> => !!x)
+            .reverse()
+
+        const deRaw = rawNum(fd.debtToEquity)
+        return {
+          description: typeof ap.longBusinessSummary === 'string' ? ap.longBusinessSummary : null,
+          website: typeof ap.website === 'string' ? ap.website : null,
+          employees: typeof ap.fullTimeEmployees === 'number' ? ap.fullTimeEmployees : null,
+          currency: typeof sd.currency === 'string' ? sd.currency : (typeof fd.financialCurrency === 'string' ? fd.financialCurrency : 'INR'),
+          marketCap: rawNum(sd.marketCap),
+          pe: rawNum(sd.trailingPE),
+          pb: rawNum(ks.priceToBook),
+          eps: rawNum(ks.trailingEps),
+          bookValue: rawNum(ks.bookValue),
+          beta: rawNum(ks.beta) ?? rawNum(sd.beta),
+          dividendYieldPct: rawNum(sd.dividendYield) != null ? Math.round(rawNum(sd.dividendYield)! * 10000) / 100 : null,
+          roePct: rawNum(fd.returnOnEquity) != null ? Math.round(rawNum(fd.returnOnEquity)! * 1000) / 10 : null,
+          roaPct: rawNum(fd.returnOnAssets) != null ? Math.round(rawNum(fd.returnOnAssets)! * 1000) / 10 : null,
+          debtToEquity: deRaw != null ? Math.round((deRaw / 100) * 100) / 100 : null,
+          profitMarginPct: rawNum(fd.profitMargins) != null ? Math.round(rawNum(fd.profitMargins)! * 1000) / 10 : null,
+          ebitdaMarginPct: rawNum(fd.ebitdaMargins) != null ? Math.round(rawNum(fd.ebitdaMargins)! * 1000) / 10 : null,
+          revenueTotal: rawNum(fd.totalRevenue),
+          promotersPct: rawNum(mh.insidersPercentHeld) != null ? Math.round(rawNum(mh.insidersPercentHeld)! * 1000) / 10 : null,
+          institutionsPct: rawNum(mh.institutionsPercentHeld) != null ? Math.round(rawNum(mh.institutionsPercentHeld)! * 1000) / 10 : null,
+          institutionsCount: rawNum(mh.institutionsCount),
+          analystTrend: rec
+            ? {
+                strongBuy: Number(rec.strongBuy ?? 0),
+                buy: Number(rec.buy ?? 0),
+                hold: Number(rec.hold ?? 0),
+                sell: Number(rec.sell ?? 0),
+                strongSell: Number(rec.strongSell ?? 0),
+              }
+            : null,
+          targetMeanPrice: rawNum(fd.targetMeanPrice),
+          annualIncome: mapIncome(r.incomeStatementHistory?.incomeStatementHistory),
+          quarterlyIncome: mapIncome(r.incomeStatementHistoryQuarterly?.incomeStatementHistory),
+        }
+      } catch (err) {
+        if (err instanceof ProviderError && err.code === 'AUTH' && attempt === 1) {
+          this.cookie = null
+          this.crumb = null
+          continue
+        }
+        return null
+      }
+    }
+    return null
   }
 }
 

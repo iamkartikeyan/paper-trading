@@ -71,3 +71,6 @@ db/pglite-data/postmaster.pid
 
 # agent context
 /agent-ctx
+
+# generated archives
+*.zip

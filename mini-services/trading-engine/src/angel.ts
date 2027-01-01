@@ -154,6 +154,7 @@ let smartApi: any = null
  
 let angelWs: any = null
 let reauthTimer: NodeJS.Timeout | null = null
+let watchdogTimer: NodeJS.Timeout | null = null
 
 async function loginAndSubscribe(symbols: string[], onLtp: OnLtp): Promise<void> {
   const env = angelEnv()
@@ -234,7 +235,8 @@ const tokenToSymbol = new Map<string, string>()
 
 /** reconnect if silent for 60s during market hours; re-auth on schedule */
 function startWatchdog(symbols: string[], onLtp: OnLtp): void {
-  setInterval(() => {
+  if (watchdogTimer) clearInterval(watchdogTimer)
+  watchdogTimer = setInterval(() => {
     if (!running) return
     const silent = Date.now() - lastTickAt > 60_000
     const dueReauth = Date.now() > providerHealth.angel.nextReauthAt

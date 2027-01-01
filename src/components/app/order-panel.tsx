@@ -38,9 +38,15 @@ const TYPE_OPTIONS: Array<{ value: OrderType; label: string; icon?: React.Elemen
   { value: 'GTT', label: 'GTT', icon: AlarmClock },
 ]
 
-export function OrderPanel({ symbol }: { symbol: string }) {
+export function OrderPanel({ symbol, requestedSide }: { symbol: string; requestedSide?: { side: Side; seq: number } | null }) {
   const tick = useLiveStore(s => s.quotes[symbol] ?? null)
-  const [side, setSide] = useState<Side>('BUY')
+  const [side, setSide] = useState<Side>(requestedSide?.side ?? 'BUY')
+
+  useEffect(() => {
+    if (requestedSide) {
+      Promise.resolve().then(() => setSide(requestedSide.side))
+    }
+  }, [requestedSide])
   const [type, setType] = useState<OrderType>('MARKET')
   const [product, setProduct] = useState<Product>('DELIVERY')
   const [qty, setQty] = useState(1)
@@ -71,7 +77,7 @@ export function OrderPanel({ symbol }: { symbol: string }) {
   // prefill prices with live LTP when switching types
   useEffect(() => {
     if (!tick) return
-    if ((type === 'LIMIT' || type === 'SL' || type === 'ICEBERG' || type === 'BRACKET' || type === 'COVER') && !limitPrice && type !== 'MARKET' && type !== 'SL_M') setLimitPrice(Number(tick.ltp).toFixed(2))
+    if ((type === 'LIMIT' || type === 'SL' || type === 'ICEBERG' || type === 'BRACKET' || type === 'COVER') && !limitPrice) setLimitPrice(Number(tick.ltp).toFixed(2))
     if ((type === 'SL' || type === 'SL_M' || type === 'GTT') && !triggerPrice) {
       // GTT prefills away from LTP in the profitable direction for the side:
       // BUY = catch a dip below, SELL = catch a spike above. SL types above.
@@ -136,8 +142,8 @@ export function OrderPanel({ symbol }: { symbol: string }) {
           symbol,
           side,
           quantity: qty,
-          entryType: type === 'GTT' || type === 'MARKET' ? 'MARKET' : 'LIMIT',
-          entryLimit: type !== 'GTT' && type !== 'MARKET' ? Number(limitPrice) : undefined,
+          entryType: type === 'GTT' ? 'MARKET' : 'LIMIT',
+          entryLimit: type !== 'GTT' ? Number(limitPrice) : undefined,
           trigger: type === 'GTT' ? Number(triggerPrice) : undefined,
           gttLimit: null,
           targetPrice,
@@ -192,21 +198,28 @@ export function OrderPanel({ symbol }: { symbol: string }) {
 
   return (
     <div className="glass rounded-2xl p-4">
-      {/* Buy / Sell animated toggle */}
-      <div className="relative grid grid-cols-2 rounded-xl border border-border bg-black/30 p-1" role="tablist" aria-label="order side">
+      {/* Buy / Sell toggle */}
+      <div className="relative grid grid-cols-2 rounded-xl border border-border bg-muted/70 p-1" role="tablist" aria-label="order side">
         {(['BUY', 'SELL'] as Side[]).map(s => (
           <button
             key={s}
             role="tab"
             aria-selected={side === s}
             onClick={() => setSide(s)}
-            className={`relative z-10 py-2 text-sm font-bold transition-colors ${side === s ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+            className={cn(
+              'relative z-10 py-2 text-sm font-bold transition-colors',
+              side === s
+                ? s === 'BUY'
+                  ? 'text-[#042016]'
+                  : 'text-white'
+                : 'text-muted-foreground hover:text-foreground'
+            )}
           >
             {s}
             {side === s && (
               <motion.span
                 layoutId="side-pill"
-                className={`absolute inset-0 -z-10 rounded-lg ${s === 'BUY' ? 'bg-up/80' : 'bg-down/80'}`}
+                className={cn('absolute inset-0 -z-10 rounded-lg shadow-sm', s === 'BUY' ? 'bg-primary' : 'bg-rose-600')}
                 transition={{ type: 'spring', stiffness: 400, damping: 32 }}
               />
             )}
@@ -221,16 +234,18 @@ export function OrderPanel({ symbol }: { symbol: string }) {
             key={p}
             onClick={() => setProduct(p)}
             className={cn(
-              'rounded-lg px-3 py-1.5 text-[11px] font-bold tracking-wide transition-colors',
-              product === p ? 'bg-primary/15 text-primary ring-1 ring-primary/30' : 'text-muted-foreground hover:bg-muted'
+              'rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
+              product === p
+                ? 'bg-primary/15 text-[#007556] ring-1 ring-primary/40 dark:text-primary'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
             )}
           >
-            {p === 'INTRADAY' ? 'INTRADAY · MIS' : 'DELIVERY · CNC'}
+            {p === 'INTRADAY' ? 'Intraday · MIS' : 'Delivery · CNC'}
           </button>
         ))}
         {isAmo && (
-          <span className="ml-auto rounded-lg bg-amber-400/15 px-2 py-1 text-[10px] font-bold tracking-wide text-amber-accent" title="After Market Order — queued now, executes at the next session open">
-            AMO · AFTER-MARKET
+          <span className="ml-auto rounded-lg bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-300" title="After Market Order — queued now, executes at the next session open">
+            AMO
           </span>
         )}
       </div>
@@ -270,7 +285,7 @@ export function OrderPanel({ symbol }: { symbol: string }) {
 
         {(type === 'LIMIT' || type === 'SL' || type === 'ICEBERG' || type === 'BRACKET' || type === 'COVER') && (
           <div className="space-y-1.5">
-            <Label className="text-xs">{type === 'MARKET' || type === 'SL_M' ? '' : 'Limit price (₹)'}{type === 'ICEBERG' && ' · per slice'}</Label>
+            <Label className="text-xs">Limit price (₹){type === 'ICEBERG' && ' · per slice'}</Label>
             <Input type="number" min="0.05" step="0.05" value={limitPrice} onChange={e => setLimitPrice(e.target.value)} className="num h-10 border-border bg-muted" placeholder={tick ? Number(tick.ltp).toFixed(2) : ''} />
           </div>
         )}
@@ -278,7 +293,7 @@ export function OrderPanel({ symbol }: { symbol: string }) {
           <div className="space-y-1.5">
             <Label className="text-xs">{type === 'GTT' ? 'Trigger price (₹)' : 'Trigger price (₹)'}</Label>
             <Input type="number" min="0.05" step="0.05" value={triggerPrice} onChange={e => setTriggerPrice(e.target.value)} className="num h-10 border-border bg-muted" />
-            <p className="text-[10px] leading-relaxed text-muted-foreground">
+            <p className="text-xs leading-relaxed text-muted-foreground">
               {type === 'GTT'
                 ? `GTT stays armed 24×7 — the moment the real-time LTP ${side === 'BUY' ? 'drops to' : 'rises to'} the trigger, a ${side} order fires automatically.`
                 : type === 'SL' ? 'When LTP crosses the trigger, this becomes a limit order.' : 'When LTP crosses the trigger, it executes at market.'}
@@ -290,7 +305,7 @@ export function OrderPanel({ symbol }: { symbol: string }) {
           <div className="space-y-1.5">
             <Label className="text-xs">Slice quantity (shown to the book per slice)</Label>
             <Input type="number" min="1" value={sliceQty} onChange={e => setSliceQty(e.target.value)} className="num h-10 border-border bg-muted" placeholder="e.g. 25" />
-            <p className="text-[10px] text-muted-foreground">{qty} shares → {Math.ceil(qty / Math.max(1, Number(sliceQty) || 1))} live slices; the next slice fires as soon as the previous fills.</p>
+            <p className="text-xs text-muted-foreground">{qty} shares → {Math.ceil(qty / Math.max(1, Number(sliceQty) || 1))} live slices; the next slice fires as soon as the previous fills.</p>
           </div>
         )}
 
@@ -306,13 +321,13 @@ export function OrderPanel({ symbol }: { symbol: string }) {
               <Label className="text-xs">Stop-loss (%)</Label>
               <Input type="number" min="0.1" step="0.1" value={stopPct} onChange={e => setStopPct(e.target.value)} className="num h-10 border-border bg-muted" />
             </div>
-            {targetPrice && <p className="text-[10px] text-muted-foreground">Target ₹{targetPrice.toFixed(2)}</p>}
-            {stopPrice && <p className={cn('text-[10px]', targetPrice ? 'text-right' : '')}>SL-M ₹{stopPrice.toFixed(2)}</p>}
+            {targetPrice && <p className="text-xs text-muted-foreground">Target ₹{targetPrice.toFixed(2)}</p>}
+            {stopPrice && <p className={cn('text-xs', targetPrice ? 'text-right' : '')}>SL-M ₹{stopPrice.toFixed(2)}</p>}
           </div>
         )}
 
         {/* context */}
-        <div className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-black/20 p-2.5 text-[11px]">
+        <div className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-muted/50 p-3 text-xs">
           <div>
             <p className="text-muted-foreground">Available cash</p>
             <p className="num mt-0.5 font-semibold">₹{formatINR(Number(portfolio?.portfolio?.cash ?? 0))}</p>
@@ -325,7 +340,7 @@ export function OrderPanel({ symbol }: { symbol: string }) {
 
         {/* estimate */}
         {estimate && type !== 'GTT' && (
-          <div className="space-y-1 rounded-xl border border-border bg-black/20 p-2.5 text-[11px]">
+          <div className="space-y-1.5 rounded-xl border border-border bg-muted/50 p-3 text-xs">
             <div className="flex justify-between"><span className="text-muted-foreground">Order value</span><span className="num">{formatSymbolMoney(symbol, estimate.value)}</span></div>
             <div className="flex justify-between"><span className="text-muted-foreground">Brokerage ({product === 'INTRADAY' ? '0.03%' : '0.1%'}, min ₹5)</span><span className="num">₹{estimate.brokerage.toFixed(2)}</span></div>
             <div className="flex justify-between"><span className="text-muted-foreground">STT</span><span className="num">₹{estimate.stt.toFixed(2)}</span></div>
@@ -339,20 +354,25 @@ export function OrderPanel({ symbol }: { symbol: string }) {
         )}
 
         {!marketOpen && type !== 'GTT' && (
-          <div className="flex items-start gap-2 rounded-xl border border-amber-400/20 bg-amber-400/5 p-2.5 text-[11px] text-amber-200/90">
+          <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:border-amber-400/20 dark:bg-amber-400/5 dark:text-amber-200/90">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             Market is closed — this {advanced ? type : ''} order registers as AMO and starts with the first live tick of the next session.
           </div>
         )}
 
         <motion.button
-          whileTap={{ scale: 0.97 }}
+          whileTap={{ scale: 0.98 }}
           disabled={!valid || busy || (!tick && type !== 'GTT')}
           onClick={() => { setPlaced(null); setConfirmOpen(true) }}
-          className={`flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-bold text-foreground shadow-lg transition disabled:opacity-50 ${side === 'BUY' ? 'bg-up shadow-up/20 hover:brightness-110' : 'bg-down shadow-down/20 hover:brightness-110'}`}
+          className={cn(
+            'flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-bold shadow-sm transition disabled:opacity-50',
+            side === 'BUY'
+              ? 'bg-primary text-[#042016] hover:bg-[#00B386]'
+              : 'bg-rose-600 text-white hover:bg-rose-700'
+          )}
         >
           {side} {prettySymbol(symbol)}
-          <span className="font-medium opacity-80">· {isAmo ? 'AMO' : type}</span>
+          <span className="font-medium opacity-85">· {isAmo ? 'AMO' : type}</span>
         </motion.button>
       </div>
 
@@ -366,7 +386,7 @@ export function OrderPanel({ symbol }: { symbol: string }) {
                 <DialogTitle className="font-[family-name:var(--font-display)]">Confirm {side} order</DialogTitle>
                 <DialogDescription className="text-xs">Paper trade — virtual money only. Executed at real live prices.</DialogDescription>
               </DialogHeader>
-              <div className="space-y-2 rounded-xl border border-border bg-black/25 p-3.5 text-sm">
+              <div className="space-y-2 rounded-xl border border-border bg-muted/60 p-3.5 text-sm">
                 <Row label="Symbol" value={prettySymbol(symbol)} />
                 <Row label="Side" value={side} tone={side === 'BUY' ? 'up' : 'down'} />
                 <Row label="Product" value={product === 'INTRADAY' ? 'INTRADAY (MIS)' : 'DELIVERY (CNC)'} />
@@ -379,8 +399,16 @@ export function OrderPanel({ symbol }: { symbol: string }) {
                 {estimate && <Row label={side === 'BUY' ? 'Est. total cost' : 'Est. net proceeds'} value={formatSymbolMoney(symbol, estimate.total)} bold />}
               </div>
               <DialogFooter className="gap-2">
-                <Button variant="outline" onClick={() => setConfirmOpen(false)} className="border-white/12 bg-transparent">Cancel</Button>
-                <Button onClick={submit} disabled={busy} className={`${side === 'BUY' ? 'bg-up hover:bg-up/90' : 'bg-down hover:bg-down/90'} text-foreground`}>
+                <Button variant="outline" onClick={() => setConfirmOpen(false)} className="border-border bg-transparent">Cancel</Button>
+                <Button
+                  onClick={submit}
+                  disabled={busy}
+                  className={cn(
+                    side === 'BUY'
+                      ? 'bg-primary text-[#042016] hover:bg-[#00B386]'
+                      : 'bg-rose-600 text-white hover:bg-rose-700'
+                  )}
+                >
                   {busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
                   Confirm {side}
                 </Button>

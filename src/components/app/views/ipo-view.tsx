@@ -1,17 +1,16 @@
 'use client'
 
 /**
- * IPO Center — full pipeline: upcoming / open / closed / listed tabs, SME
- * filter, detail dialogs, subscription bars, GMP and a real apply flow that
- * debits the application amount from your virtual wallet through the funds
- * ledger and credits the refund/listing proceeds on resolution.
+ * IPO Center — structured primary market pipeline:
+ *  - Active/Open issues as equal-height featured bidding cards with unified-scale subscription bars
+ *  - Upcoming, Closed & Listed issues in a clean comparison table (listing price & gain for Listed; no stale GMP)
+ *  - Honest "Sample data" indicator for simulated GMP & subscription figures
  */
 import { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { motion, AnimatePresence } from 'framer-motion'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
-import { useQueryClient } from '@tanstack/react-query'
-import { SkeletonBox, PnlText, EmptyState } from '../atoms'
+import { SkeletonBox, EmptyState } from '../atoms'
+import { CompanyLogo } from '../company-logo'
 import { formatINR } from '@/lib/format'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -21,11 +20,45 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Progress } from '@/components/ui/progress'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
-import { Building2, Loader2, BadgeCheck, CalendarClock } from 'lucide-react'
+import { Loader2, BadgeCheck, CalendarClock, ChevronRight } from 'lucide-react'
 
 const APPS_KEY = 'ts-ipo-apps-v1'
 
-interface IpoApp { ipoId: string; name: string; lots: number; price: number; amount: number; appliedAt: number; resolved: boolean; outcome: 'ALLOTTED' | 'REFUNDED' | null; credited: number }
+interface IpoApp {
+  ipoId: string
+  name: string
+  lots: number
+  price: number
+  amount: number
+  appliedAt: number
+  resolved: boolean
+  outcome: 'ALLOTTED' | 'REFUNDED' | null
+  credited: number
+}
+
+function ipoSymbol(name: string): string {
+  return name.toUpperCase().replace(/[^A-Z0-9]/g, '')
+}
+
+function formatSignedINR(n: number): string {
+  if (n < 0) return `-₹${Math.abs(n)}`
+  if (n > 0) return `+₹${n}`
+  return '₹0'
+}
+
+const STATUS_LABEL: Record<string, string> = {
+  OPEN: 'Open',
+  UPCOMING: 'Upcoming',
+  CLOSED: 'Closed',
+  LISTED: 'Listed',
+}
+
+const STATUS_STYLE: Record<string, string> = {
+  OPEN: 'border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
+  UPCOMING: 'border-amber-500/30 bg-amber-500/12 text-amber-800 dark:text-amber-300',
+  CLOSED: 'border-slate-500/30 bg-slate-500/12 text-slate-700 dark:text-slate-300',
+  LISTED: 'border-indigo-500/30 bg-indigo-500/12 text-indigo-700 dark:text-indigo-300',
+}
 
 function loadApps(): IpoApp[] {
   if (typeof window === 'undefined') return []
@@ -49,13 +82,6 @@ export function IpoView() {
   const [smeOnly, setSmeOnly] = useState(false)
 
   const ipos = data?.ipos ?? []
-  const counts = useMemo(() => ({
-    all: ipos.length,
-    open: ipos.filter(i => i.status === 'OPEN').length,
-    upcoming: ipos.filter(i => i.status === 'UPCOMING').length,
-    closed: ipos.filter(i => i.status === 'CLOSED').length,
-    listed: ipos.filter(i => i.status === 'LISTED').length,
-  }), [ipos])
 
   const shown = useMemo(() => {
     let rows = ipos
@@ -63,6 +89,9 @@ export function IpoView() {
     if (smeOnly) rows = rows.filter(i => i.type === 'SME')
     return rows
   }, [ipos, tab, smeOnly])
+
+  const openIpos = useMemo(() => shown.filter(i => i.status === 'OPEN'), [shown])
+  const otherIpos = useMemo(() => shown.filter(i => i.status !== 'OPEN'), [shown])
 
   const apply = async () => {
     if (!applyFor) return
@@ -82,11 +111,10 @@ export function IpoView() {
     } finally { setBusy(false) }
   }
 
-  // deterministic allotment: seeded per application
   const allotChance = (ipoId: string) => {
     let h = 0
     for (const ch of ipoId) h = (h * 31 + ch.charCodeAt(0)) >>> 0
-    return (h % 100) < 55 // 55% retail allotment odds
+    return (h % 100) < 55
   }
 
   const resolveApp = async (app: IpoApp, ipo: any) => {
@@ -108,23 +136,32 @@ export function IpoView() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="mx-auto max-w-7xl space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="flex items-center gap-2.5 font-[family-name:var(--font-display)] text-2xl font-extrabold tracking-tight">
-            <Building2 className="h-6 w-6 text-primary" /> IPO Center
-          </h1>
-          <p className="mt-0.5 text-sm text-muted-foreground">Upcoming, open and listed IPOs with GMP, subscription and one-tap application</p>
+          <div className="flex items-center gap-2.5">
+            <h1 className="font-[family-name:var(--font-display)] text-2xl font-bold tracking-tight">IPO Center</h1>
+            <span className="rounded-md border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+              Sample data
+            </span>
+          </div>
+          <p className="mt-0.5 text-sm text-muted-foreground">Indian primary market pipeline</p>
         </div>
-        <button onClick={() => setSmeOnly(s => !s)} className={cn('rounded-lg px-3 py-1.5 text-xs font-bold transition-colors', smeOnly ? 'bg-primary/15 text-primary ring-1 ring-primary/30' : 'glass text-muted-foreground')}>
-          {smeOnly ? 'SME only: ON' : 'Show SME IPOs'}
+        <button
+          onClick={() => setSmeOnly(s => !s)}
+          className={cn(
+            'rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors',
+            smeOnly ? 'border-primary/40 bg-primary/12 text-primary' : 'border-border bg-card text-muted-foreground hover:text-foreground'
+          )}
+        >
+          {smeOnly ? 'SME only: On' : 'Filter: SME'}
         </button>
       </div>
 
       {/* my applications */}
       {apps.length > 0 && (
-        <div className="glass rounded-2xl p-4">
-          <h3 className="mb-2.5 text-sm font-bold">My IPO applications</h3>
+        <div className="rounded-2xl border border-border bg-card p-4">
+          <h2 className="mb-2.5 text-sm font-semibold">My IPO applications</h2>
           <div className="space-y-2">
             {apps.map((a, i) => {
               const ipo = ipos.find(x => x.id === a.ipoId)
@@ -132,17 +169,20 @@ export function IpoView() {
                 void resolveApp(a, ipo).then(() => qc.invalidateQueries({ queryKey: ['portfolio'] }))
               }
               return (
-                <div key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-black/20 px-3.5 py-2.5">
-                  <div>
-                    <p className="text-sm font-bold">{a.name} <span className="ml-1.5 text-[11px] font-medium text-muted-foreground">{a.lots} lot × {ipo?.lotSize ?? '—'} @ ₹{a.price}</span></p>
-                    <p className="text-[11px] text-muted-foreground">₹{formatINR(a.amount)} blocked · {new Date(a.appliedAt).toLocaleString('en-IN', { dateStyle: 'medium' })}</p>
+                <div key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3.5 py-2.5">
+                  <div className="flex items-center gap-3">
+                    <CompanyLogo symbol={ipoSymbol(a.name)} name={a.name} size={36} rounded="rounded-lg" />
+                    <div>
+                      <p className="text-sm font-semibold">{a.name} <span className="ml-1.5 text-xs font-normal text-muted-foreground">{a.lots} lot × {ipo?.lotSize ?? '—'} @ ₹{a.price}</span></p>
+                      <p className="text-xs text-muted-foreground">₹{formatINR(a.amount)} blocked · {new Date(a.appliedAt).toLocaleString('en-IN', { dateStyle: 'medium' })}</p>
+                    </div>
                   </div>
                   {!a.resolved ? (
-                    <span className="flex items-center gap-1.5 rounded-lg bg-amber-500/15 px-2 py-1 text-[10px] font-bold text-amber-accent"><CalendarClock className="h-3 w-3" /> Awaiting allotment</span>
+                    <span className="flex items-center gap-1.5 rounded-lg bg-amber-500/12 px-2.5 py-1 text-xs font-semibold text-amber-accent"><CalendarClock className="h-3.5 w-3.5" /> Awaiting allotment</span>
                   ) : a.outcome === 'ALLOTTED' ? (
-                    <span className="flex items-center gap-1.5 rounded-lg bg-up/15 px-2 py-1 text-[10px] font-bold text-up"><BadgeCheck className="h-3 w-3" /> Allotted · ₹{formatINR(a.credited)} credited</span>
+                    <span className="flex items-center gap-1.5 rounded-lg bg-up/12 px-2.5 py-1 text-xs font-semibold text-up"><BadgeCheck className="h-3.5 w-3.5" /> Allotted · ₹{formatINR(a.credited)} credited</span>
                   ) : (
-                    <span className="rounded-lg bg-muted px-2 py-1 text-[10px] font-bold text-muted-foreground">Not allotted · ₹{formatINR(a.credited)} refunded</span>
+                    <span className="rounded-lg bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">Not allotted · ₹{formatINR(a.credited)} refunded</span>
                   )}
                 </div>
               )
@@ -153,90 +193,233 @@ export function IpoView() {
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="nice-scroll flex h-auto w-full flex-wrap gap-1 rounded-xl p-1">
-          <TabsTrigger value="all" className="rounded-lg px-3 py-1.5 text-xs">All ({counts.all})</TabsTrigger>
-          <TabsTrigger value="open" className="rounded-lg px-3 py-1.5 text-xs">Open ({counts.open})</TabsTrigger>
-          <TabsTrigger value="upcoming" className="rounded-lg px-3 py-1.5 text-xs">Upcoming ({counts.upcoming})</TabsTrigger>
-          <TabsTrigger value="closed" className="rounded-lg px-3 py-1.5 text-xs">Closed ({counts.closed})</TabsTrigger>
-          <TabsTrigger value="listed" className="rounded-lg px-3 py-1.5 text-xs">Listed ({counts.listed})</TabsTrigger>
+          <TabsTrigger value="all" className="rounded-lg px-3 py-1.5 text-xs">All</TabsTrigger>
+          <TabsTrigger value="open" className="rounded-lg px-3 py-1.5 text-xs">Open</TabsTrigger>
+          <TabsTrigger value="upcoming" className="rounded-lg px-3 py-1.5 text-xs">Upcoming</TabsTrigger>
+          <TabsTrigger value="closed" className="rounded-lg px-3 py-1.5 text-xs">Closed</TabsTrigger>
+          <TabsTrigger value="listed" className="rounded-lg px-3 py-1.5 text-xs">Listed</TabsTrigger>
         </TabsList>
 
-        <TabsContent value={tab} className="mt-4">
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {isLoading && Array.from({ length: 6 }).map((_, i) => <SkeletonBox key={i} className="h-56 rounded-2xl" />)}
-            {shown.map(ipo => (
-              <motion.div key={ipo.id} whileHover={{ y: -2 }} className="glass glass-hover rounded-2xl p-5">
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-3">
-                    <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-sm font-extrabold text-white">{ipo.logoText}</span>
-                    <div>
-                      <p className="font-bold">{ipo.name}</p>
-                      <p className="text-[11px] text-muted-foreground">{ipo.type} · ₹{formatINR(ipo.issueSizeCr, { decimals: 0 })} cr</p>
-                    </div>
-                  </div>
-                  <span className={cn('rounded-md px-2 py-0.5 text-[10px] font-bold',
-                    ipo.status === 'OPEN' ? 'bg-up/10 text-up' : ipo.status === 'UPCOMING' ? 'bg-amber-500/10 text-amber-accent' : ipo.status === 'LISTED' ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground')}>
-                    {ipo.status}
-                  </span>
-                </div>
-                <div className="mt-4 grid grid-cols-3 gap-2 text-xs">
-                  <div><p className="text-muted-foreground">Price band</p><p className="num font-semibold">₹{ipo.priceBand[0]}–{ipo.priceBand[1]}</p></div>
-                  <div><p className="text-muted-foreground">Lot size</p><p className="num font-semibold">{ipo.lotSize}</p></div>
-                  <div><p className="text-muted-foreground">GMP</p><p className={cn('num font-semibold', ipo.gmp >= 0 ? 'text-up' : 'text-down')}>{ipo.gmp >= 0 ? '+' : ''}₹{ipo.gmp}</p></div>
-                </div>
-                {ipo.status !== 'UPCOMING' && (
-                  <div className="mt-3 space-y-1.5">
-                    {[['QIB', ipo.subscription.QIB, 30], ['NII', ipo.subscription.NII, 15], ['RII', ipo.subscription.RII, 10]].map(([label, val, cap]) => (
-                      <div key={label as string} className="flex items-center gap-2">
-                        <span className="w-9 text-[10px] font-bold text-muted-foreground">{label}</span>
-                        <Progress value={Math.min(100, ((val as number) / (cap as number)) * 100)} className="h-1.5 flex-1" />
-                        <span className="num w-14 text-right text-[10px] font-semibold">{(val as number).toFixed(1)}×</span>
+        <TabsContent value={tab} className="mt-4 space-y-6">
+          {isLoading && (
+            <div className="grid gap-4 md:grid-cols-3">
+              {Array.from({ length: 3 }).map((_, i) => <SkeletonBox key={i} className="h-56 rounded-2xl" />)}
+            </div>
+          )}
+
+          {/* Open IPOs — featured bidding cards with equal height & unified bar scale */}
+          {openIpos.length > 0 && (
+            <section className="space-y-3">
+              {tab === 'all' && <h2 className="text-sm font-semibold text-foreground">Open for bidding</h2>}
+              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                {openIpos.map(ipo => {
+                  // Shared scale across QIB, NII, RII so bar lengths accurately match multipliers
+                  const barScale = Math.max(25, ipo.subscription.QIB, ipo.subscription.NII, ipo.subscription.RII)
+                  return (
+                    <div
+                      key={ipo.id}
+                      onClick={() => setDetail(ipo)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDetail(ipo) } }}
+                      className="glass glass-hover flex h-full cursor-pointer flex-col rounded-2xl p-5 text-left"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-3">
+                          <CompanyLogo symbol={ipoSymbol(ipo.name)} name={ipo.name} size={44} rounded="rounded-xl" />
+                          <div>
+                            <p className="font-semibold text-foreground">{ipo.name}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {ipo.type === 'SME' ? 'SME' : 'Mainboard'} · ₹{formatINR(ipo.issueSizeCr, { decimals: 0 })} cr
+                            </p>
+                          </div>
+                        </div>
+                        <span className={cn('rounded-md border px-2 py-0.5 text-xs font-semibold', STATUS_STYLE[ipo.status])}>
+                          {STATUS_LABEL[ipo.status]}
+                        </span>
                       </div>
-                    ))}
-                  </div>
-                )}
-                <p className="mt-3 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">{ipo.about}</p>
-                <div className="mt-3 flex gap-2">
-                  <Button variant="outline" size="sm" className="h-8 flex-1 border-border text-xs" onClick={() => setDetail(ipo)}>Details</Button>
-                  {ipo.status === 'OPEN' && (
-                    <Button size="sm" className="gradient-primary h-8 flex-1 text-xs font-bold text-white" onClick={() => { setApplyFor(ipo); setLots(1) }}>Apply now</Button>
-                  )}
+
+                      <div className="mt-4 grid grid-cols-3 gap-2 text-xs">
+                        <div><p className="text-muted-foreground">Price band</p><p className="num font-semibold">₹{ipo.priceBand[0]}–{ipo.priceBand[1]}</p></div>
+                        <div><p className="text-muted-foreground">Lot size</p><p className="num font-semibold">{ipo.lotSize}</p></div>
+                        <div><p className="text-muted-foreground">Est. GMP</p><p className={cn('num font-semibold', ipo.gmp >= 0 ? 'text-up' : 'text-down')}>{formatSignedINR(ipo.gmp)}</p></div>
+                      </div>
+
+                      <div className="mt-4 space-y-2">
+                        {[['QIB', ipo.subscription.QIB], ['NII', ipo.subscription.NII], ['RII', ipo.subscription.RII]].map(([label, val]) => (
+                          <div key={label as string} className="flex items-center gap-2">
+                            <span className="w-8 text-xs font-medium text-muted-foreground">{label}</span>
+                            <Progress value={Math.min(100, ((val as number) / barScale) * 100)} className="h-1.5 flex-1" />
+                            <span className="num w-14 text-right text-xs font-semibold">{(val as number).toFixed(1)}×</span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-muted-foreground">{ipo.about}</p>
+
+                      <div className="mt-auto pt-4">
+                        <Button
+                          size="sm"
+                          className="gradient-primary h-9 w-full text-xs font-semibold text-primary-foreground"
+                          onClick={e => { e.stopPropagation(); setApplyFor(ipo); setLots(1) }}
+                        >
+                          Apply now
+                        </Button>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Upcoming / Closed / Listed IPOs — clean structured table */}
+          {otherIpos.length > 0 && (
+            <section className="space-y-3">
+              {tab === 'all' && <h2 className="text-sm font-semibold text-foreground">Upcoming, closed & listed issues</h2>}
+              <div className="overflow-hidden rounded-2xl border border-border bg-card">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
+                      <tr>
+                        <th className="px-4 py-3">Company</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3">Price / Issue</th>
+                        <th className="px-4 py-3">Issue size</th>
+                        <th className="px-4 py-3">{tab === 'listed' ? 'Listing outcome' : 'GMP / Outcome'}</th>
+                        <th className="px-4 py-3 text-right">Schedule</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {otherIpos.map(ipo => {
+                        const isListed = ipo.status === 'LISTED'
+                        return (
+                          <tr
+                            key={ipo.id}
+                            onClick={() => setDetail(ipo)}
+                            className="cursor-pointer transition-colors hover:bg-muted/40"
+                          >
+                            <td className="px-4 py-3.5">
+                              <div className="flex items-center gap-3">
+                                <CompanyLogo symbol={ipoSymbol(ipo.name)} name={ipo.name} size={36} rounded="rounded-lg" />
+                                <div>
+                                  <p className="font-semibold text-foreground">{ipo.name}</p>
+                                  <p className="text-xs text-muted-foreground">
+                                    {ipo.type === 'SME' ? 'SME' : 'Mainboard'} · Lot {ipo.lotSize}
+                                  </p>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3.5">
+                              <span className={cn('inline-block rounded-md border px-2.5 py-0.5 text-xs font-semibold', STATUS_STYLE[ipo.status])}>
+                                {STATUS_LABEL[ipo.status]}
+                              </span>
+                            </td>
+                            <td className="num px-4 py-3.5 text-xs font-semibold">
+                              {isListed ? `₹${ipo.priceBand[1]}` : `₹${ipo.priceBand[0]}–${ipo.priceBand[1]}`}
+                            </td>
+                            <td className="num px-4 py-3.5 text-xs text-muted-foreground">
+                              ₹{formatINR(ipo.issueSizeCr, { decimals: 0 })} cr
+                            </td>
+                            <td className="px-4 py-3.5 text-xs">
+                              {isListed ? (
+                                <div className="flex items-center gap-2">
+                                  <span className="num font-semibold text-foreground">₹{ipo.listingPrice}</span>
+                                  <span className={cn('num font-semibold', (ipo.listingGainPct ?? 0) >= 0 ? 'text-up' : 'text-down')}>
+                                    {(ipo.listingGainPct ?? 0) >= 0 ? '+' : ''}{ipo.listingGainPct}%
+                                  </span>
+                                </div>
+                              ) : ipo.status === 'CLOSED' ? (
+                                <div className="flex items-center gap-2">
+                                  <span className="num font-semibold text-foreground">{ipo.totalSubscription.toFixed(1)}× sub</span>
+                                  <span className={cn('num font-medium', ipo.gmp >= 0 ? 'text-up' : 'text-down')}>
+                                    {formatSignedINR(ipo.gmp)}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className={cn('num font-semibold', ipo.gmp >= 0 ? 'text-up' : 'text-down')}>
+                                  Est. {formatSignedINR(ipo.gmp)}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3.5 text-right text-xs text-muted-foreground">
+                              <span className="inline-flex items-center gap-1">
+                                <span className="num">{isListed ? `Listed ${ipo.listingDate}` : `${ipo.openDate} → ${ipo.closeDate}`}</span>
+                                <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
+                              </span>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
                 </div>
-              </motion.div>
-            ))}
-          </div>
-          {!isLoading && shown.length === 0 && <EmptyState icon="box" title="No IPOs in this bucket" body="The pipeline refreshes every morning — check back tomorrow." />}
+              </div>
+            </section>
+          )}
+
+          {!isLoading && shown.length === 0 && (
+            <EmptyState icon="box" title="No IPOs in this filter" body="Try switching tabs or clearing the SME filter." />
+          )}
         </TabsContent>
       </Tabs>
 
       {/* detail dialog */}
       <Dialog open={!!detail} onOpenChange={o => !o && setDetail(null)}>
-        <DialogContent className="border-border bg-popover/97 backdrop-blur-xl sm:max-w-md">
+        <DialogContent className="border-border bg-popover sm:max-w-md">
           {detail && (
             <>
               <DialogHeader>
-                <DialogTitle className="flex items-center gap-2.5"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-xs font-extrabold text-white">{detail.logoText}</span> {detail.name}</DialogTitle>
-                <DialogDescription className="text-xs">{detail.type} IPO · {detail.status}</DialogDescription>
+                <DialogTitle className="flex items-center gap-3">
+                  <CompanyLogo symbol={ipoSymbol(detail.name)} name={detail.name} size={40} rounded="rounded-xl" />
+                  <div>
+                    <span>{detail.name}</span>
+                    <div className="mt-0.5 flex items-center gap-2 text-xs font-normal text-muted-foreground">
+                      <span>{detail.type === 'SME' ? 'SME' : 'Mainboard'} IPO</span>
+                      <span className={cn('rounded border px-1.5 py-0.5 text-xs font-semibold', STATUS_STYLE[detail.status])}>
+                        {STATUS_LABEL[detail.status]}
+                      </span>
+                    </div>
+                  </div>
+                </DialogTitle>
+                <DialogDescription className="sr-only">IPO details for {detail.name}</DialogDescription>
               </DialogHeader>
               <p className="text-sm leading-relaxed text-muted-foreground">{detail.about}</p>
               <div className="grid grid-cols-2 gap-2.5 text-xs">
-                <InfoRow label="Price band" v={`₹${detail.priceBand[0]} – ₹${detail.priceBand[1]}`} />
+                <InfoRow label={detail.status === 'LISTED' ? 'Issue price' : 'Price band'} v={detail.status === 'LISTED' ? `₹${detail.priceBand[1]}` : `₹${detail.priceBand[0]} – ₹${detail.priceBand[1]}`} />
                 <InfoRow label="Lot size" v={String(detail.lotSize)} />
                 <InfoRow label="Issue size" v={`₹${formatINR(detail.issueSizeCr, { decimals: 0 })} cr`} />
-                <InfoRow label="Opens" v={detail.openDate} />
-                <InfoRow label="Closes" v={detail.closeDate} />
-                <InfoRow label="Total subscription" v={`${detail.totalSubscription}×`} />
-                <InfoRow label="Market GMP" v={`₹${detail.gmp}`} />
-                {detail.listingPrice && <InfoRow label="Listed at" v={`₹${detail.listingPrice} (${detail.listingGainPct >= 0 ? '+' : ''}${detail.listingGainPct}%)`} />}
+                <InfoRow label="Open – Close" v={`${detail.openDate} → ${detail.closeDate}`} />
+                {detail.status === 'LISTED' && detail.listingPrice ? (
+                  <>
+                    <InfoRow label="Listed at" v={`₹${detail.listingPrice}`} />
+                    <InfoRow label="Listing gain" v={`${(detail.listingGainPct ?? 0) >= 0 ? '+' : ''}${detail.listingGainPct}%`} />
+                  </>
+                ) : (
+                  <>
+                    <InfoRow label="Total subscription" v={detail.status === 'UPCOMING' ? 'Opens soon' : `${detail.totalSubscription.toFixed(1)}×`} />
+                    <InfoRow label="Est. GMP (sample)" v={formatSignedINR(detail.gmp)} />
+                  </>
+                )}
               </div>
-              <div className="space-y-1.5 rounded-xl border border-border bg-black/25 p-3">
-                <p className="text-xs font-bold">Category subscription</p>
-                {[['QIB', detail.subscription.QIB], ['NII', detail.subscription.NII], ['RII', detail.subscription.RII], ['EMP', detail.subscription.EMP]].map(([l, v]) => (
-                  <div key={l as string} className="flex items-center justify-between text-xs"><span className="text-muted-foreground">{l}</span><span className="num font-semibold">{(v as number).toFixed(1)}×</span></div>
-                ))}
-              </div>
+              {detail.status !== 'UPCOMING' && detail.status !== 'LISTED' && (
+                <div className="space-y-1.5 rounded-xl border border-border bg-muted/40 p-3">
+                  <p className="text-xs font-semibold">Category subscription (sample)</p>
+                  {[['QIB', detail.subscription.QIB], ['NII', detail.subscription.NII], ['RII', detail.subscription.RII], ['EMP', detail.subscription.EMP]].map(([l, v]) => (
+                    <div key={l as string} className="flex items-center justify-between text-xs">
+                      <span className="text-muted-foreground">{l}</span>
+                      <span className="num font-semibold">{(v as number).toFixed(1)}×</span>
+                    </div>
+                  ))}
+                </div>
+              )}
               <DialogFooter className="gap-2">
-                <Button variant="outline" className="border-white/12 bg-transparent" onClick={() => setDetail(null)}>Close</Button>
-                {detail.status === 'OPEN' && <Button className="gradient-primary font-bold text-white" onClick={() => { setDetail(null); setApplyFor(detail); setLots(1) }}>Apply now</Button>}
+                <Button variant="outline" onClick={() => setDetail(null)}>Close</Button>
+                {detail.status === 'OPEN' && (
+                  <Button className="gradient-primary font-semibold text-primary-foreground" onClick={() => { setDetail(null); setApplyFor(detail); setLots(1) }}>
+                    Apply now
+                  </Button>
+                )}
               </DialogFooter>
             </>
           )}
@@ -245,11 +428,14 @@ export function IpoView() {
 
       {/* apply dialog */}
       <Dialog open={!!applyFor} onOpenChange={o => !o && setApplyFor(null)}>
-        <DialogContent className="border-border bg-popover/97 backdrop-blur-xl sm:max-w-sm">
+        <DialogContent className="border-border bg-popover sm:max-w-sm">
           {applyFor && (
             <>
               <DialogHeader>
-                <DialogTitle>Apply — {applyFor.name}</DialogTitle>
+                <DialogTitle className="flex items-center gap-2.5">
+                  <CompanyLogo symbol={ipoSymbol(applyFor.name)} name={applyFor.name} size={32} rounded="rounded-lg" />
+                  Apply — {applyFor.name}
+                </DialogTitle>
                 <DialogDescription className="text-xs">Application amount is blocked from your virtual wallet via the funds ledger.</DialogDescription>
               </DialogHeader>
               <div className="space-y-3">
@@ -257,16 +443,16 @@ export function IpoView() {
                   <Label className="text-xs">Lots (1 lot = {applyFor.lotSize} shares)</Label>
                   <Input type="number" min={1} value={lots} onChange={e => setLots(Math.max(1, Math.floor(Number(e.target.value) || 1)))} className="num border-border bg-muted" />
                 </div>
-                <div className="space-y-1.5 rounded-xl border border-border bg-black/25 p-3 text-xs">
+                <div className="space-y-1.5 rounded-xl border border-border bg-muted/40 p-3 text-xs">
                   <div className="flex justify-between"><span className="text-muted-foreground">Bid price (cut-off)</span><span className="num font-semibold">₹{applyFor.priceBand[1]}</span></div>
                   <div className="flex justify-between"><span className="text-muted-foreground">Shares</span><span className="num font-semibold">{applyFor.lotSize * lots}</span></div>
                   <div className="flex justify-between border-t border-border pt-1.5"><span className="font-semibold">Application amount</span><span className="num font-bold">₹{formatINR(applyFor.priceBand[1] * applyFor.lotSize * lots)}</span></div>
                 </div>
-                <p className="text-[10px] text-muted-foreground">Allotment is simulated at close: winners receive listing value, others get a full refund — all through your real ledger.</p>
+                <p className="text-xs text-muted-foreground">Allotment is simulated at close: winners receive listing value, others get a full refund.</p>
               </div>
               <DialogFooter className="gap-2">
-                <Button variant="outline" className="border-white/12 bg-transparent" onClick={() => setApplyFor(null)}>Cancel</Button>
-                <Button className="gradient-primary font-bold text-white" onClick={apply} disabled={busy}>
+                <Button variant="outline" onClick={() => setApplyFor(null)}>Cancel</Button>
+                <Button className="gradient-primary font-semibold text-primary-foreground" onClick={apply} disabled={busy}>
                   {busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Confirm application
                 </Button>
               </DialogFooter>
@@ -281,7 +467,7 @@ export function IpoView() {
 function InfoRow({ label, v }: { label: string; v: string }) {
   return (
     <div className="rounded-lg bg-muted/50 px-2.5 py-2">
-      <p className="text-[10px] text-muted-foreground">{label}</p>
+      <p className="text-xs text-muted-foreground">{label}</p>
       <p className="num mt-0.5 font-semibold">{v}</p>
     </div>
   )

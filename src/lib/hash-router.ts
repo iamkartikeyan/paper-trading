@@ -59,6 +59,9 @@ export function useNavigate() {
   return useCallback((to: string, opts?: { replace?: boolean }) => navigate(to, opts), [])
 }
 
-export function goStock(symbol: string): void {
-  navigate(`/stock/${encodeURIComponent(symbol)}`)
+export function goStock(symbol: string, timeframe?: string): void {
+  const current = typeof window !== 'undefined' ? parseHash() : null
+  const tf = timeframe ?? (current?.segments[0] === 'stock' ? current.query.get('tf') : null)
+  const suffix = tf ? `?tf=${encodeURIComponent(tf)}` : ''
+  navigate(`/stock/${encodeURIComponent(symbol)}${suffix}`)
 }
